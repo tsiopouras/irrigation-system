@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { LineChart, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { BatteryText, TYPE_ICON } from '../components/DeviceDrawer'
+import { BatteryText, DeviceCardList, TYPE_ICON } from '../components/DeviceDrawer'
 import { RangeTabs, TimeChart, useHistory, type Range } from '../components/charts'
 import { Card, HealthBadge, Input, PageHeader, Select, Stat } from '../components/ui'
 import { ago, deviceReading, litres, num, TYPE_LABEL } from '../lib/format'
@@ -138,7 +138,10 @@ export default function Monitoring() {
           </div>
         }
       >
-        <div className="overflow-x-auto">
+        <div className="md:hidden">
+          <DeviceCardList devices={sensors} empty="No sensors match the filters." />
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
               <tr>

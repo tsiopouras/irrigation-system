@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { Search, Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BatteryText, TYPE_ICON } from '../components/DeviceDrawer'
+import { BatteryText, DeviceCardList, TYPE_ICON } from '../components/DeviceDrawer'
 import { Card, toneOf, HealthBadge, Input, PageHeader, Select, SeverityIcon, StatusDot } from '../components/ui'
 import { ago, deviceReading, fmtDate, HEALTH_LABEL, TYPE_LABEL } from '../lib/format'
 import { useSnap, useStore } from '../lib/store'
@@ -135,7 +135,10 @@ export default function Equipment() {
           </div>
         }
       >
-        <div className="overflow-x-auto">
+        <div className="md:hidden">
+          <DeviceCardList devices={list} empty="No devices match the filters." />
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[900px] text-sm">
             <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
               <tr>

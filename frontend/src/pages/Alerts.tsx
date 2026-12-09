@@ -53,7 +53,7 @@ export default function Alerts() {
             value={status}
             onChange={setStatus}
             options={[
-              { value: 'open', label: 'Open' },
+              { value: 'open', label: 'Unresolved' },
               { value: 'active', label: 'New' },
               { value: 'acknowledged', label: 'Acknowledged' },
               { value: 'resolved', label: 'Resolved' },

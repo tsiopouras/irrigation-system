@@ -143,3 +143,23 @@ body {
 .dark .leaflet-tooltip { background: var(--color-surface); color: var(--color-gray-900); border-color: var(--color-gray-300); }
 .dark .leaflet-tooltip-top:before { border-top-color: var(--color-surface); }
 .dark .leaflet-bar a { background: var(--color-surface); color: var(--color-gray-900); border-color: var(--color-gray-300); }
+
+/* Tables that become labelled cards on phones: add class "stack" and data-l labels on cells. */
+@media (max-width: 767px) {
+  table.stack { min-width: 0 !important; }
+  table.stack thead { display: none; }
+  table.stack tr { display: block; padding: 10px 16px; }
+  table.stack td { display: flow-root; padding: 3px 0 !important; text-align: start !important; }
+  table.stack td[data-l]::before {
+    content: attr(data-l);
+    float: inline-start;
+    width: 7.5rem;
+    margin-inline-end: 0.5rem;
+    color: var(--color-gray-500);
+    font-size: 12px;
+  }
+  table.stack td > .flex.justify-end { justify-content: flex-start; flex-wrap: wrap; }
+}
+
+/* Grid and flex children may shrink below their content width (charts, tab rows): no page overflow on phones. */
+.grid > *, .flex > * { min-width: 0; }

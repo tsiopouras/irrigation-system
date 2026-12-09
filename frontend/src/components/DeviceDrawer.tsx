@@ -249,3 +249,39 @@ export function DeviceDetailBody({ device, compact }: { device: Device; compact?
     </div>
   )
 }
+
+/** Phone layout for device tables: one tappable card per device. */
+export function DeviceCardList({ devices, empty }: { devices: Device[]; empty: string }) {
+  const snap = useSnap()
+  const openDevice = useStore((s) => s.openDevice)
+  if (!devices.length) return <p className="px-4 py-8 text-center text-sm text-gray-500">{_t(empty)}</p>
+  return (
+    <ul className="divide-y divide-gray-100">
+      {devices.map((d) => {
+        const Icon = TYPE_ICON[d.type]
+        const z = snap.zones.find((x) => x.id === d.zone_id)
+        return (
+          <li key={d.id}>
+            <button onClick={() => openDevice(d.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-gray-50">
+              <Icon className="mt-0.5 h-5 w-5 shrink-0 text-gray-500" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-medium text-gray-900">{_t(d.name)}</span>
+                  <HealthBadge status={d.runtime.status} />
+                </div>
+                <div className="num mt-0.5 text-sm font-semibold">{deviceReading(d)}</div>
+                {d.runtime.status !== 'ok' && <div className="mt-0.5 text-xs text-gray-600">{_t(d.runtime.status_text)}</div>}
+                <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-gray-500">
+                  <span>{d.id}</span>
+                  {z && <span>{_t(z.name)}</span>}
+                  <span>{ago(d.runtime.last_seen, snap.sim.now)}</span>
+                  {d.battery_powered && <BatteryText value={d.runtime.battery} />}
+                </div>
+              </div>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}

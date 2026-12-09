@@ -38,7 +38,7 @@ export function Card({ title, subtitle, actions, children, className, bodyClass,
             {title && <h2 className="text-sm font-semibold text-gray-900">{tx(title)}</h2>}
             {subtitle && <p className="mt-0.5 text-xs text-gray-500">{tx(subtitle)}</p>}
           </div>
-          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
       <div className={clsx('p-4', bodyClass)}>{children}</div>
@@ -126,12 +126,12 @@ export function Button({ variant = 'secondary', size = 'md', icon, className, ch
     warning: 'bg-warn text-white hover:bg-warn-strong border-warn',
     ghost: 'bg-transparent text-gray-700 hover:bg-gray-100 border-transparent',
   }
-  const sizes = { sm: 'h-7 px-2 text-xs gap-1', md: 'h-9 px-3 text-sm gap-1.5' }
+  const sizes = { sm: 'min-h-7 px-2 py-1 text-xs leading-tight gap-1', md: 'min-h-9 px-3 py-1.5 text-sm leading-tight gap-1.5' }
   return (
     <button
       {...rest}
       className={clsx(
-        'inline-flex items-center justify-center rounded-md border font-medium whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center rounded-md border text-center font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50',
         variants[variant],
         sizes[size],
         className,
@@ -163,7 +163,7 @@ export function Field({ label, hint, children, className, group }: { label: Reac
 }
 
 export const inputClass =
-  'block rounded-md border border-gray-300 bg-surface px-2.5 py-1.5 text-sm text-gray-900 shadow-xs focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none disabled:bg-gray-50'
+  'block max-w-full rounded-md border border-gray-300 bg-surface px-2.5 py-1.5 text-sm text-gray-900 shadow-xs focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none disabled:bg-gray-50'
 
 /** Full width unless the caller sets its own width class. */
 const widthOf = (c?: string) => (c && /(^|\s)(w-|min-w-|max-w-|flex-1)/.test(c) ? '' : 'w-full')

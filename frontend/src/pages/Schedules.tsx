@@ -210,7 +210,7 @@ export default function Schedules() {
           <Empty>{_t('No schedules yet.')}</Empty>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-sm">
+            <table className="stack w-full min-w-[880px] text-sm">
               <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
                 <tr>
                   <th className="px-4 py-2">{_t('Schedule')}</th>
@@ -237,14 +237,14 @@ export default function Schedules() {
                         </Link>
                         <span className="text-xs text-gray-500"> · {_tx(s.valve_ids.length ? s.valve_ids.join(', ') : 'all valves')}</span>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5" data-l={_t('When')}>
                         <div>
                           {_tx(s.repeat_text)}{' '}{_t('at')}{' '}<b className="num">{s.start_time}</b>
                         </div>
                         <div className="text-xs text-gray-500">{_t('{a} minutes', { a: _v(s.duration_min) })}</div>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-gray-600">{_tx(s.skip_if_rain ? `Skips if ≥ ${s.rain_skip_mm} mm rain expected` : 'Always runs')}</td>
-                      <td className="num px-3 py-2.5 text-xs">
+                      <td className="px-3 py-2.5 text-xs text-gray-600" data-l={_t('Weather rule')}>{_tx(s.skip_if_rain ? `Skips if ≥ ${s.rain_skip_mm} mm rain expected` : 'Always runs')}</td>
+                      <td className="num px-3 py-2.5 text-xs" data-l={_t('Next run')}>
                         {_tx(s.enabled && s.next_run ? (
                           <>
                             <div>{fmtDateTime(s.next_run)}</div>
@@ -254,7 +254,7 @@ export default function Schedules() {
                           <span className="text-gray-500">—</span>
                         ))}
                       </td>
-                      <td className="px-3 py-2.5 text-xs">
+                      <td className="px-3 py-2.5 text-xs" data-l={_t('Last run')}>
                         {_tx(s.last_run_at ? (
                           <>
                             <div className="num">{ago(s.last_run_at, snap.sim.now)}</div>

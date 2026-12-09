@@ -624,6 +624,8 @@ const TR: Record<string, string> = {
   '{n} alert': '{n} ειδοποίηση',
   '{n} alerts': '{n} ειδοποιήσεις',
   'last data {a}': 'τελευταία δεδομένα {a}',
+  'at': 'στις',
+  'Unresolved': 'Ανοιχτές',
   ' (showing the most recent 300)': ' (εμφανίζονται οι 300 πιο πρόσφατες)',
   'Acknowledge': 'Ελήφθη',
   'Resolve': 'Επίλυση',

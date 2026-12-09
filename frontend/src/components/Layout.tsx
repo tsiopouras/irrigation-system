@@ -245,7 +245,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
             <SeverityIcon severity="warning" className="h-3.5 w-3.5 text-white" /> {warning}
           </span>
         ))}
-        {_tx(critical + warning === 0 && <span className="text-xs text-brand-700">{_t('No active alerts')}</span>)}
+        {_tx(critical + warning === 0 && <span className="text-xs text-brand-700"><SeverityIcon severity="ok" className="h-4 w-4 sm:hidden" /><span className="hidden sm:inline">{_t('No active alerts')}</span></span>)}
       </Link>
       <DisplayToggles />
       <Notifications />
