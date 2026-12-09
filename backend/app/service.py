@@ -111,9 +111,12 @@ class FarmService:
     def reboot(self, backfill_days: Optional[int] = None) -> None:
         """Start again from the configuration now in the database (after a farm was replaced)."""
         default = self.default_backfill_days
+        keep = {k: getattr(self, k) for k in ("farm_ref", "farm_list") if hasattr(self, k)}
         self.__init__(self.db, backfill_days=default if backfill_days is None else backfill_days,  # type: ignore[misc]
                       real_now=time.time())
         self.default_backfill_days = default
+        for k, v in keep.items():
+            setattr(self, k, v)
 
     # ================================================================== equipment roles
     def main_circuit(self) -> str:
@@ -1050,6 +1053,8 @@ class FarmService:
                 "real_time": time.time(),
             },
             "farm": self.farm.model_dump(),
+            "farm_ref": getattr(self, "farm_ref", "main"),
+            "farms": self.farm_list() if getattr(self, "farm_list", None) else [],
             "crops": [c.model_dump() for c in self.crops.values()],
             "zones": zones,
             "devices": devices,

@@ -309,6 +309,8 @@ export interface Snapshot {
     is_demo: boolean
     geo_origin: { lat: number; lng: number } | null
   }
+  farm_ref: string
+  farms: FarmSummary[]
   crops: CropProfile[]
   zones: Zone[]
   devices: Device[]
@@ -358,6 +360,17 @@ export interface Snapshot {
   notifications: { unread: number; items: NotificationItem[] }
   users: User[]
   settings: Settings
+}
+
+export interface FarmSummary {
+  id: string
+  name: string
+  is_demo: boolean
+  zones: number
+  devices: number
+  alerts: { critical: number; warning: number }
+  default: boolean
+  located: boolean
 }
 
 export interface ControlResult {

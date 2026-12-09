@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, setLoginHandler } from './api'
-import { ENGINE, startEngine } from './engine'
+import { ENGINE, currentFarm, engineSetFarm, startEngine } from './engine'
 import { alertSound } from './sound'
 import type { ControlResult, Snapshot } from './types'
 
@@ -79,6 +79,8 @@ export const useStore = create<State>((set, get) => ({
   needLogin: false,
   signedIn: false,
   setSnap: (s) => {
+    const farm = currentFarm()
+    if (farm && s.farm_ref && s.farm_ref !== farm) return // a late update for the farm we just left
     announceNewAlerts(get().snap, s)
     set({ snap: s, lastMessageAt: Date.now() })
   },
@@ -189,7 +191,9 @@ function startSocket() {
   api.get<Snapshot>('/api/state').then(setSnap).catch(() => undefined)
   const open = () => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    ws = new WebSocket(`${proto}://${location.host}/api/ws`)
+    const farm = currentFarm()
+    ws = new WebSocket(`${proto}://${location.host}/api/ws${farm ? `?farm=${encodeURIComponent(farm)}` : ''}`)
+    const mine = ws
     ws.onopen = () => {
       retry = 0
       setConnected(true)
@@ -205,6 +209,7 @@ function startSocket() {
       }
     }
     ws.onclose = (ev) => {
+      if (ws !== mine) return // replaced after switching farms
       setConnected(false)
       if (ev.code === 4401) {
         socketStarted = false
@@ -215,9 +220,31 @@ function startSocket() {
       retry = Math.min(retry + 1, 6)
       setTimeout(open, 500 * 2 ** retry)
     }
-    ws.onerror = () => ws?.close()
+    ws.onerror = () => mine.close()
+  }
+  reopenSocket = () => {
+    const old = ws
+    ws = null
+    old?.close()
+    clearInterval(pingTimer)
+    api.get<Snapshot>('/api/state').then(setSnap).catch(() => undefined)
+    open()
   }
   open()
+}
+let reopenSocket: (() => void) | null = null
+
+/** Show another farm of this installation. */
+export function switchFarm(id: string) {
+  try {
+    if (id) localStorage.setItem('farm', id)
+    else localStorage.removeItem('farm')
+  } catch {
+    /* private mode: the choice lasts until reload */
+  }
+  useStore.setState({ snap: null })
+  if (ENGINE) engineSetFarm(id)
+  else reopenSocket?.()
 }
 
 export function useSnap(): Snapshot {

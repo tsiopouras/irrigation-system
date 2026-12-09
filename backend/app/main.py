@@ -45,6 +45,7 @@ from .models import (
 from .providers.hardware import integration_status
 from .providers.messages import MessageValidationError, normalize_message
 from .seed import polygon_area_ha
+from .registry import FarmRegistry
 from .service import SPEEDS, FarmService
 
 log = logging.getLogger("irrigation")
@@ -54,22 +55,36 @@ ROLE_RANK = {"viewer": 0, "technician": 1, "manager": 2, "admin": 3}
 
 # ====================================================================== live updates
 class Hub:
-    def __init__(self) -> None:
-        self.clients: set[WebSocket] = set()
+    """Live-update sockets, each watching one farm."""
 
-    async def send_all(self, payload: str) -> None:
+    def __init__(self) -> None:
+        self.clients: dict[WebSocket, str] = {}
+
+    async def send_farm(self, farm_id: str, payload: str) -> None:
         dead = []
-        for ws in list(self.clients):
+        for ws, fid in list(self.clients.items()):
+            if fid != farm_id:
+                continue
             try:
                 await ws.send_text(payload)
             except Exception:  # noqa: BLE001
                 dead.append(ws)
         for ws in dead:
-            self.clients.discard(ws)
+            self.clients.pop(ws, None)
+
+
+def advance_realtime(service: FarmService, elapsed: float) -> None:
+    if not service.running:
+        return
+    gap = service.realtime_gap()
+    if gap > 900:  # the machine slept: jump instead of replaying hours of physics
+        service.now = time.time() - 60
+        gap = 60
+    service.advance(gap if gap > 1 else service.speed * elapsed)
 
 
 async def tick_loop(app: FastAPI) -> None:
-    service: FarmService = app.state.service
+    registry: FarmRegistry = app.state.registry
     hub: Hub = app.state.hub
     last = time.monotonic()
     last_save = last
@@ -78,20 +93,19 @@ async def tick_loop(app: FastAPI) -> None:
         now = time.monotonic()
         elapsed = min(now - last, 5.0)
         last = now
-        try:
-            if service.running:
-                gap = service.realtime_gap()
-                if gap > 900:  # the machine slept: jump instead of replaying hours of physics
-                    service.now = time.time() - 60
-                    gap = 60
-                service.advance(gap if gap > 1 else service.speed * elapsed)
-            if hub.clients:
-                await hub.send_all(json.dumps({"type": "state", "data": service.snapshot()}))
-            if now - last_save > 30:
-                service.save_state()
-                last_save = now
-        except Exception:  # noqa: BLE001 - keep the loop alive, report the error
-            log.exception("Simulation tick failed")
+        for fid, service in list(registry.services.items()):  # every farm keeps running
+            try:
+                advance_realtime(service, elapsed)
+                if fid in hub.clients.values():
+                    await hub.send_farm(fid, json.dumps({"type": "state", "data": service.snapshot()}))
+            except Exception:  # noqa: BLE001 - keep the loop alive, report the error
+                log.exception("Simulation tick failed for farm %s", fid)
+        if now - last_save > 30:
+            try:
+                registry.save_all()
+            except Exception:  # noqa: BLE001
+                log.exception("Saving state failed")
+            last_save = now
 
 
 def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
@@ -100,11 +114,13 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db = Database(db_path or config.DB_PATH)
-        if backfill_days is None and not db.get_kv("sim_state"):
+        path = Path(db_path or config.DB_PATH)
+        if backfill_days is None and not path.exists():
             log.warning("First launch: generating %s days of simulated history (takes a few seconds)…",
                         config.BACKFILL_DAYS)
-        app.state.service = FarmService(db, backfill_days=backfill_days)
+        registry = FarmRegistry(path, backfill_days=backfill_days)
+        app.state.registry = registry
+        app.state.service = registry.default()  # the default farm (kept for tools and tests)
         app.state.hub = Hub()
         task = asyncio.create_task(tick_loop(app)) if autostart else None
         try:
@@ -114,8 +130,7 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-            app.state.service.save_state()
-            db.close()
+            registry.close()
 
     app = FastAPI(title="Smart Irrigation Platform (demo)", version="0.1.0", lifespan=lifespan)
 
@@ -134,7 +149,7 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
     @app.middleware("http")
     async def _sign_in(request: Request, call_next):
         if auth.enabled() and not auth.is_open(request.url.path):
-            if not auth.valid(request.app.state.service.db, request.cookies.get(auth.COOKIE)):
+            if not auth.valid(request.app.state.registry.default().db, request.cookies.get(auth.COOKIE)):
                 return JSONResponse(status_code=401, content={"detail": "Sign in required", "code": "login_required"})
         return await call_next(request)
 
@@ -144,8 +159,13 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
 
 
 # ====================================================================== auth (demo)
+def farm_id_of(request: Request | WebSocket) -> Optional[str]:
+    return request.headers.get("x-farm-id") or request.query_params.get("farm") or None
+
+
 def svc(request: Request) -> FarmService:
-    return request.app.state.service
+    """The farm this request is about (X-Farm-Id header, ?farm=, or the default farm)."""
+    return request.app.state.registry.get(farm_id_of(request))
 
 
 async def current_user(request: Request, x_user_id: Optional[str] = Header(default=None)) -> User:
@@ -290,6 +310,17 @@ class LibeliumSettingsBody(BaseModel):
     open_meshlium_endpoint: bool = False
 
 
+class NewFarmBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["blank", "demo"] = "blank"
+    timezone: str = "UTC"
+
+
+class RenameFarmBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    default: bool = False
+
+
 class AckBody(BaseModel):
     ok: bool = True
     position: Optional[Literal["open", "closed"]] = None
@@ -387,20 +418,24 @@ def register_routes(app: FastAPI) -> None:
 
     @app.websocket("/api/ws")
     async def ws_endpoint(ws: WebSocket):
-        if auth.enabled() and not auth.valid(ws.app.state.service.db, ws.cookies.get(auth.COOKIE)):
+        registry: FarmRegistry = ws.app.state.registry
+        if auth.enabled() and not auth.valid(registry.default().db, ws.cookies.get(auth.COOKIE)):
             await ws.close(code=4401)
             return
+        fid = ws.query_params.get("farm") or registry.default_id
+        if fid not in registry.services:
+            fid = registry.default_id
         await ws.accept()
         hub: Hub = ws.app.state.hub
-        hub.clients.add(ws)
+        hub.clients[ws] = fid
         try:
-            await ws.send_text(json.dumps({"type": "state", "data": ws.app.state.service.snapshot()}))
+            await ws.send_text(json.dumps({"type": "state", "data": registry.get(fid).snapshot()}))
             while True:
                 await ws.receive_text()  # keep-alive pings from the client
         except WebSocketDisconnect:
             pass
         finally:
-            hub.clients.discard(ws)
+            hub.clients.pop(ws, None)
 
     # ------------------------------------------------------------ history
     @app.get("/api/history/devices")
@@ -549,6 +584,39 @@ def register_routes(app: FastAPI) -> None:
         farmsetup.delete_device(s, device_id, user.name)
         return {"ok": True, "message": "Device removed."}
 
+    # ------------------------------------------------------------ farms
+    @app.get("/api/farms")
+    async def farms(request: Request):
+        return {"farms": request.app.state.registry.summary(), "default": request.app.state.registry.default_id}
+
+    @app.post("/api/farms")
+    async def create_farm(request: Request, body: NewFarmBody, user: User = Depends(require("admin"))):
+        registry: FarmRegistry = request.app.state.registry
+        if len(registry.services) >= 50:
+            raise HTTPException(400, "An installation holds at most 50 farms")
+        try:
+            ZoneInfo(body.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(400, "Unknown timezone (use an IANA name such as Europe/Athens)")
+        fid = registry.create(body.name.strip(), body.kind, body.timezone)
+        registry.get(fid).audit(user.name, "farm.create", fid, True, body.name)
+        return {"ok": True, "id": fid, "message": f"{body.name} was added."}
+
+    @app.put("/api/farms/{farm_id}")
+    async def rename_farm(request: Request, farm_id: str, body: RenameFarmBody, user: User = Depends(require("admin"))):
+        registry: FarmRegistry = request.app.state.registry
+        registry.rename(farm_id, body.name.strip())
+        if body.default:
+            registry.set_default(farm_id)
+        return {"ok": True, "message": "Farm updated."}
+
+    @app.delete("/api/farms/{farm_id}")
+    async def delete_farm(request: Request, farm_id: str, user: User = Depends(require("admin"))):
+        registry: FarmRegistry = request.app.state.registry
+        name = registry.get(farm_id).farm.name
+        registry.delete(farm_id)
+        return {"ok": True, "message": f"{name} was deleted."}
+
     # ------------------------------------------------------------ farm setup
     @app.post("/api/setup")
     async def setup_farm(request: Request, body: farmsetup.SetupBody, user: User = Depends(require("admin"))):
@@ -592,12 +660,14 @@ def register_routes(app: FastAPI) -> None:
         return {"device_key": farmsetup.rotate_device_key(svc(request), user.name)}
 
     def device_auth(request: Request, x_device_key: Optional[str], authorization: Optional[str]) -> FarmService:
-        s = svc(request)
+        """The farm whose device key the request carries (each farm has its own key)."""
         key = x_device_key or (authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ")
                                else None) or request.query_params.get("key")
-        if not key or not hmac.compare_digest(key.encode(), farmsetup.device_key(s).encode()):
-            raise HTTPException(401, "Missing or wrong device key (send it in the X-Device-Key header)")
-        return s
+        if key:
+            for s in request.app.state.registry.all():
+                if hmac.compare_digest(key.encode(), farmsetup.device_key(s).encode()):
+                    return s
+        raise HTTPException(401, "Missing or wrong device key (send it in the X-Device-Key header)")
 
     @app.post("/api/device-api/messages")
     async def device_messages(request: Request, x_device_key: Optional[str] = Header(default=None),
@@ -674,9 +744,12 @@ def register_routes(app: FastAPI) -> None:
     async def meshlium_compatible(request: Request, x_device_key: Optional[str] = Header(default=None),
                                   authorization: Optional[str] = Header(default=None)):
         """Meshlium-compatible address: Waspmote 4G/WiFi boards send frames here as hex in `frame`."""
-        s = svc(request)
-        if not lbn.settings(s).get("open_meshlium_endpoint"):
-            device_auth(request, x_device_key, authorization)
+        registry: FarmRegistry = request.app.state.registry
+        has_key = bool(x_device_key or authorization or request.query_params.get("key"))
+        open_farms = [f for f in registry.all() if lbn.settings(f).get("open_meshlium_endpoint")]
+        if has_key or not open_farms:
+            s = device_auth(request, x_device_key, authorization)
+            open_farms = []
         frame = request.query_params.get("frame")
         if frame is None and request.method == "POST":
             form = (await request.body()).decode("latin-1")
@@ -687,8 +760,15 @@ def register_routes(app: FastAPI) -> None:
         try:
             frames = lb.parse_frames(lb.decode_text(frame))
         except lb.FrameError as exc:
-            lbn.log_error(s, "Meshlium-compatible", str(exc), frame[:300])
+            if not open_farms:
+                lbn.log_error(s, "Meshlium-compatible", str(exc), frame[:300])
             raise HTTPException(400, str(exc))
+        if open_farms:  # no key: the farm that registered this Waspmote ID (open address enabled)
+            ids = {f.waspmote_id for f in frames}
+            match = [f for f in open_farms if ids & {n.waspmote_id for n in lbn.load_nodes(f).values()}]
+            if not match:
+                raise HTTPException(401, "Unknown Waspmote, or a device key is required")
+            s = match[0]
         return lbn.ingest_frames(s, frames, "Meshlium-compatible (hex frame)")
 
     @app.get("/api/connectors/libelium")

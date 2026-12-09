@@ -9,6 +9,7 @@ import {
   Gauge,
   LayoutDashboard,
   Map as MapIcon,
+  Plus,
   MapPinned,
   Moon,
   Sun,
@@ -23,15 +24,15 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ago, fmtClock } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { resetEngineFarm } from '../lib/engine'
 import { PREVIEW } from '../lib/preview'
-import { signOut, useCurrentUser, useSnap, useStore } from '../lib/store'
+import { runAction, signOut, switchFarm, useCan, useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
-import { ConfirmHost, SeverityIcon, ToastHost } from './ui'
+import { Button, ConfirmHost, Modal, SeverityIcon, ToastHost } from './ui'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export const NAV: { to: string; label: string; icon: ReactNode; minRole?: 'admin' }[] = [
@@ -146,6 +147,105 @@ function Notifications() {
   )
 }
 
+function FarmSwitcher() {
+  const snap = useSnap()
+  const isAdmin = useCan('admin')
+  const [adding, setAdding] = useState(false)
+  const farms = snap.farms ?? []
+  const label = <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{_tx(snap.farm.name)}</span>
+  if (farms.length <= 1 && !isAdmin) return label
+  return (
+    <>
+      <Popover
+        button={(_, toggle) => (
+          <button onClick={toggle} className="flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-gray-100" aria-label={_t('Switch farm')}>
+            {label}
+            <ChevronDown className="h-4 w-4 shrink-0 text-gray-500" />
+          </button>
+        )}
+        align="left"
+      >
+        {(close) => (
+          <div className="w-72 p-2">
+            <div className="px-2 py-1 text-xs font-medium text-gray-500">{_t('Farms')}</div>
+            {farms.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => {
+                  close()
+                  if (f.id !== snap.farm_ref) switchFarm(f.id === farms.find((x) => x.default)?.id ? '' : f.id)
+                }}
+                className={clsx('flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-100', f.id === snap.farm_ref && 'bg-brand-50')}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{_tx(f.name)}</span>
+                  <span className="block text-xs text-gray-500">{_t(f.is_demo ? 'Demo farm' : '{a} zones · {b} devices', { a: _v(f.zones), b: _v(f.devices) })}</span>
+                </span>
+                {(f.alerts.critical > 0 || f.alerts.warning > 0) && (
+                  <span className={clsx('shrink-0 rounded px-1.5 text-xs font-semibold text-white', f.alerts.critical ? 'bg-danger' : 'bg-warn')}>{f.alerts.critical || f.alerts.warning}</span>
+                )}
+              </button>
+            ))}
+            {isAdmin && (
+              <button onClick={() => { close(); setAdding(true) }} className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-gray-100 px-2 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
+                <Plus className="h-4 w-4" /> {_t('Add a farm')}
+              </button>
+            )}
+          </div>
+        )}
+      </Popover>
+      {adding && <AddFarmModal onClose={() => setAdding(false)} />}
+    </>
+  )
+}
+
+function AddFarmModal({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate()
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<'blank' | 'demo'>('blank')
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    setBusy(true)
+    const tz = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+      } catch {
+        return 'UTC'
+      }
+    })()
+    const r = await runAction(() => api.post<{ id: string }>('/api/farms', { name: name.trim(), kind, timezone: tz }), { success: 'Farm added', failure: 'The farm could not be added' })
+    setBusy(false)
+    if (r) {
+      onClose()
+      switchFarm(r.id)
+      navigate(kind === 'blank' ? '/setup' : '/')
+    }
+  }
+  return (
+    <Modal open onClose={onClose} title="Add a farm" footer={<><Button onClick={onClose}>{_t('Cancel')}</Button><Button variant="primary" onClick={create} disabled={!name.trim() || busy}>{_t(busy ? 'Adding…' : 'Add farm')}</Button></>}>
+      <div className="space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-600">{_t('Farm name')}</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus className="block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-1.5 text-sm" />
+        </label>
+        <fieldset className="space-y-2">
+          <legend className="mb-1 text-xs font-medium text-gray-600">{_t('Start with')}</legend>
+          {(['blank', 'demo'] as const).map((k) => (
+            <label key={k} className={clsx('flex cursor-pointer items-start gap-2 rounded-md border p-2.5 text-sm', kind === k ? 'border-accent bg-brand-50' : 'border-gray-200')}>
+              <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} className="mt-0.5 accent-brand-700" />
+              <span>
+                <span className="block font-medium">{_t(k === 'blank' ? 'An empty farm' : 'A copy of the demo farm')}</span>
+                <span className="block text-xs text-gray-500">{_t(k === 'blank' ? 'Then draw it on the map in Farm setup.' : 'Simulated, with a few days of history, to try things out.')}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="text-xs text-gray-500">{_t('Each farm has its own map, devices, schedules, alerts, history and device key. All farms keep running in the background.')}</p>
+      </div>
+    </Modal>
+  )
+}
+
 function UserMenu() {
   const snap = useSnap()
   const user = useCurrentUser()
@@ -240,7 +340,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{_tx(snap.farm.name)}</span>
+          <FarmSwitcher />
           {(() => {
             const real = snap.devices.filter((d) => d.source === 'external').length
             if (real === snap.devices.length && real > 0) return null

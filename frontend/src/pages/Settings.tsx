@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Copy, Eye, EyeOff, Pencil, Plug, RefreshCw } from 'lucide-react'
+import { Copy, Eye, EyeOff, Pencil, Plug, RefreshCw, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useHistory } from '../components/charts'
@@ -9,7 +9,7 @@ import { ENGINE } from '../lib/engine'
 import { ago, TYPE_LABEL } from '../lib/format'
 import { api, ApiError } from '../lib/api'
 import { fmtDateTime } from '../lib/format'
-import { runAction, useCan, useSnap, useStore } from '../lib/store'
+import { runAction, switchFarm, useCan, useSnap, useStore } from '../lib/store'
 import type { CropProfile, DeviceType, Health, Settings as SettingsT, Severity, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
@@ -684,6 +684,66 @@ function MessageTester() {
   )
 }
 
+function ManageFarms() {
+  const snap = useSnap()
+  const isAdmin = useCan('admin')
+  const confirm = useStore((s) => s.confirm)
+  const [names, setNames] = useState<Record<string, string>>({})
+  const farms = snap.farms ?? []
+  if (farms.length <= 1 && !isAdmin) return null
+  const remove = async (id: string, name: string) => {
+    if (!(await confirm({ title: `Delete ${name}?`, message: 'The farm, its devices, schedules, history and device key are deleted for good. Other farms are not affected.', confirmLabel: 'Delete farm', tone: 'danger' }))) return
+    if (id === snap.farm_ref) switchFarm('')
+    await runAction(() => api.del(`/api/farms/${id}`), { success: 'Farm deleted' })
+  }
+  return (
+    <Card title="Farms" subtitle="Every farm of this installation keeps running in the background; switch between them with the farm name at the top" bodyClass="p-0">
+      <ul className="divide-y divide-gray-100">
+        {farms.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
+            <div className="min-w-0 flex-1">
+              {isAdmin ? (
+                <Input value={names[f.id] ?? f.name} onChange={(e) => setNames({ ...names, [f.id]: e.target.value })} maxLength={80} className="max-w-xs" aria-label={_t('Farm name')} />
+              ) : (
+                <span className="font-medium">{_tx(f.name)}</span>
+              )}
+              <div className="mt-0.5 text-xs text-gray-500">
+                {_t(f.is_demo ? 'Demo farm' : '{a} zones · {b} devices', { a: _v(f.zones), b: _v(f.devices) })}
+                {f.default && ` · ${_t('opens first')}`}
+                {f.id === snap.farm_ref && ` · ${_t('shown now')}`}
+              </div>
+            </div>
+            {isAdmin && (
+              <div className="flex flex-wrap gap-1.5">
+                {names[f.id] !== undefined && names[f.id].trim() && names[f.id] !== f.name && (
+                  <Button size="sm" variant="primary" onClick={async () => { if (await runAction(() => api.put(`/api/farms/${f.id}`, { name: names[f.id].trim() }), { success: 'Farm renamed' })) setNames({ ...names, [f.id]: undefined as unknown as string }) }}>
+                    {_t('Save')}
+                  </Button>
+                )}
+                {!f.default && (
+                  <Button size="sm" onClick={() => runAction(() => api.put(`/api/farms/${f.id}`, { name: f.name, default: true }), { success: 'This farm opens first now' })}>
+                    {_t('Open first')}
+                  </Button>
+                )}
+                {f.id !== snap.farm_ref && (
+                  <Button size="sm" onClick={() => switchFarm(f.default ? '' : f.id)}>
+                    {_t('Show')}
+                  </Button>
+                )}
+                {farms.length > 1 && (
+                  <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => remove(f.id, f.name)}>
+                    {_t('Delete')}
+                  </Button>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 function Audit() {
   const can = useCan('manager')
   const { data, error } = useHistory<{ id: number; ts: number; user_id: string; action: string; target: string; ok: number; message: string }[]>(can ? '/api/audit?limit=200' : null, 5000)
@@ -740,6 +800,7 @@ export default function Settings() {
         ))}
       </div>
       {_tx(tab === 'farm' && <FarmSettings />)}
+      {tab === 'farm' && <ManageFarms />}
       {_tx(tab === 'thresholds' && <Thresholds />)}
       {_tx(tab === 'monitoring' && <MonitoringSettings />)}
       {_tx(tab === 'notifications' && <Notifications />)}

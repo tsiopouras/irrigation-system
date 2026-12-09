@@ -1,5 +1,5 @@
 // Thin REST client. Errors are thrown as ApiError with the backend's plain-language detail.
-import { ENGINE, engineCall } from './engine'
+import { currentFarm, ENGINE, engineCall } from './engine'
 
 export class ApiError extends Error {
   status: number
@@ -45,7 +45,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     // self-contained build: the backend runs in this browser (lib/engine.ts)
     let out: { status: number; body: string }
     try {
-      out = await engineCall(method, url, body, currentUser())
+      out = await engineCall(method, url, body, currentUser(), currentFarm())
     } catch (e) {
       throw new ApiError(0, e instanceof Error ? e.message : String(e))
     }
@@ -57,13 +57,18 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   try {
     res = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': currentUser() },
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': currentUser(), ...(currentFarm() ? { 'X-Farm-Id': currentFarm() } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Check that the backend is running.')
   }
   const data = parse(await res.text())
+  if (res.status === 404 && currentFarm() && detailOf(data, 404) === 'Farm not found') {
+    // the farm chosen in this browser was deleted: go back to the default farm
+    localStorage.removeItem('farm')
+    location.reload()
+  }
   if (res.status === 401 && data && typeof data === 'object' && (data as { code?: string }).code === 'login_required') onLoginRequired?.()
   if (!res.ok) throw new ApiError(res.status, detailOf(data, res.status))
   return data as T

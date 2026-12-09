@@ -10,7 +10,6 @@ Used by the self-contained artifact build (frontend `npm run build:live`).
 from __future__ import annotations
 
 import json
-import time
 import os
 from typing import Any, Optional
 
@@ -18,29 +17,35 @@ os.environ.setdefault("IRRIGATION_SQLITE_WAL", "0")  # the browser file system h
 os.environ.setdefault("IRRIGATION_FRONTEND_DIST", "/nonexistent")
 
 from .db import Database  # noqa: E402
-from .main import Hub, create_app  # noqa: E402
+from .main import Hub, advance_realtime, create_app  # noqa: E402
+from .registry import FarmRegistry  # noqa: E402
 from .service import FarmService  # noqa: E402
 
 
 class BrowserRuntime:
     def __init__(self, db_path: str, backfill_days: Optional[int] = None) -> None:
         self.app = create_app(db_path=db_path, autostart=False, backfill_days=backfill_days)
-        self.db = Database(db_path)
-        self.service = FarmService(self.db, backfill_days=backfill_days)
-        # what the lifespan handler does on the server
-        self.app.state.service = self.service
+        # what the lifespan handler does on the server; farms added later get 3 days of history
+        self.registry = FarmRegistry(db_path, backfill_days=backfill_days, extra_backfill_days=3)
+        self.app.state.registry = self.registry
+        self.app.state.service = self.registry.default()
         self.app.state.hub = Hub()
 
-    async def request(self, method: str, url: str, body: str = "", user: str = "u-admin") -> str:
+    def _farm(self, farm: str) -> FarmService:
+        return self.registry.services.get(farm) or self.registry.default()
+
+    async def request(self, method: str, url: str, body: str = "", user: str = "u-admin", farm: str = "") -> str:
         """Handle one API call. Returns JSON: {"status": int, "body": str}."""
         path, _, query = url.partition("?")
         payload = body.encode() if body else b""
+        headers = [(b"content-type", b"application/json"), (b"x-user-id", user.encode()),
+                   (b"content-length", str(len(payload)).encode()), (b"host", b"browser")]
+        if farm and farm in self.registry.services:
+            headers.append((b"x-farm-id", farm.encode()))
         scope: dict[str, Any] = {
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
             "method": method.upper(), "scheme": "http", "path": path, "raw_path": path.encode(),
-            "root_path": "", "query_string": query.encode(),
-            "headers": [(b"content-type", b"application/json"), (b"x-user-id", user.encode()),
-                        (b"content-length", str(len(payload)).encode()), (b"host", b"browser")],
+            "root_path": "", "query_string": query.encode(), "headers": headers,
             "client": ("browser", 0), "server": ("browser", 80), "state": {},
         }
         inbox = [{"type": "http.request", "body": payload, "more_body": False}]
@@ -60,21 +65,22 @@ class BrowserRuntime:
         await self.app(scope, receive, send)
         return json.dumps({"status": status, "body": b"".join(chunks).decode("utf-8", "replace")})
 
-    def tick(self, real_seconds: float) -> str:
-        """Advance the simulation by the real time that passed; return the new snapshot as JSON."""
-        s = self.service
-        if s.running:
-            gap = s.realtime_gap()  # a real farm keeps real time, also after a throttled background tab
-            if gap > 900:
-                s.now = time.time() - 60
-                gap = 60
-            s.advance(gap if gap > 1 else s.speed * min(max(real_seconds, 0.0), 5.0))
+    def tick(self, real_seconds: float, farm: str = "") -> str:
+        """Advance the farm on screen by the real time that passed; return its snapshot as JSON.
+        Other farms catch up when they are opened (farms on real time) or continue where they were."""
+        s = self._farm(farm)
+        advance_realtime(s, min(max(real_seconds, 0.0), 5.0))
         return json.dumps(s.snapshot())
 
-    def snapshot(self) -> str:
-        return json.dumps(self.service.snapshot())
+    def snapshot(self, farm: str = "") -> str:
+        return json.dumps(self._farm(farm).snapshot())
 
     def save(self) -> None:
-        """Write the simulation state so the database file can be stored by the page."""
-        self.service.save_state()
-        self.db.commit()
+        """Write every farm's state so the database files can be stored by the page."""
+        self.registry.save_all()
+        for s in self.registry.all():
+            s.db.commit()
+
+    def files(self) -> str:
+        """The farm list file and every farm database, for the page to store."""
+        return json.dumps({"index": str(self.registry.index_path), "farms": self.registry.file_list()})

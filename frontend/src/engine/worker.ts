@@ -7,21 +7,23 @@
 declare const self: DedicatedWorkerGlobalScope
 
 type In =
-  | { t: 'call'; id: number; method: string; url: string; body: string; user: string }
+  | { t: 'call'; id: number; method: string; url: string; body: string; user: string; farm: string }
+  | { t: 'farm'; farm: string }
   | { t: 'save' }
   | { t: 'reset' }
 
 interface PyRuntime {
-  request(method: string, url: string, body: string, user: string): Promise<string>
-  tick(seconds: number): string
-  snapshot(): string
+  request(method: string, url: string, body: string, user: string, farm: string): Promise<string>
+  tick(seconds: number, farm: string): string
+  snapshot(farm: string): string
   save(): void
+  files(): string
 }
 interface Pyodide {
   loadPackage(names: string[]): Promise<unknown>
   runPythonAsync(code: string): Promise<unknown>
   globals: { get(name: string): unknown }
-  FS: { mkdirTree(p: string): void; writeFile(p: string, d: Uint8Array): void; readFile(p: string): Uint8Array }
+  FS: { mkdirTree(p: string): void; writeFile(p: string, d: Uint8Array): void; readFile(p: string): Uint8Array; analyzePath(p: string): { exists: boolean } }
 }
 
 const BASE = new URL('../py/', import.meta.url).href
@@ -29,7 +31,10 @@ const BASE = new URL('../py/', import.meta.url).href
 const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/'
 const DB_PATH = '/data/irrigation.db'
 const IDB_NAME = 'smart-irrigation'
-const IDB_KEY = 'farm-db'
+const IDB_KEY = 'farm-db' // the first farm (key kept from single-farm builds)
+const IDB_INDEX = 'farms-index'
+const IDB_IDS = 'farm-ids'
+const keyFor = (id: string) => (id === 'main' ? IDB_KEY : `farm-db:${id}`)
 // Bump when a new build cannot open databases saved by an older one.
 const DB_FORMAT = 1
 
@@ -97,6 +102,7 @@ let py: Pyodide
 let rt: PyRuntime
 let queue: Promise<unknown> = Promise.resolve()
 let frozen = false // set while starting over: nothing may be saved any more
+let activeFarm = '' // the farm on screen ('' = default)
 /** One Python call at a time: requests and ticks never interleave. */
 function serial<T>(fn: () => Promise<T> | T): Promise<T> {
   const p = queue.then(fn, fn)
@@ -113,9 +119,17 @@ function saveSoon() {
 
 async function save() {
   if (!rt || frozen) return
-  await serial(() => rt.save())
-  const data = py.FS.readFile(DB_PATH)
-  await idbSet(IDB_KEY, { format: DB_FORMAT, saved: Date.now(), data })
+  const list = JSON.parse(await serial(() => { rt.save(); return rt.files() })) as { index: string; farms: { id: string; path: string }[] }
+  for (const f of list.farms) {
+    if (!py.FS.analyzePath(f.path).exists) continue
+    await idbSet(keyFor(f.id), { format: DB_FORMAT, saved: Date.now(), data: py.FS.readFile(f.path) })
+  }
+  await idbSet(IDB_INDEX, new TextDecoder().decode(py.FS.readFile(list.index)))
+  // forget farms that were deleted
+  const before = (await idbGet<string[]>(IDB_IDS)) ?? []
+  const now = list.farms.map((f) => f.id)
+  for (const id of before.filter((x) => !now.includes(x))) await idbDelete(keyFor(id))
+  await idbSet(IDB_IDS, now)
 }
 
 async function start() {
@@ -142,7 +156,22 @@ async function start() {
   py.FS.mkdirTree('/data')
   const saved = await idbGet<{ format: number; data: Uint8Array }>(IDB_KEY)
   const restored = !!saved && saved.format === DB_FORMAT
-  if (restored) py.FS.writeFile(DB_PATH, saved!.data)
+  if (restored) {
+    py.FS.writeFile(DB_PATH, saved!.data)
+    // further farms: the list file and one database each
+    const index = await idbGet<string>(IDB_INDEX)
+    if (index) {
+      py.FS.writeFile('/data/farms.json', new TextEncoder().encode(index))
+      for (const f of (JSON.parse(index) as { farms: { id: string; file: string }[] }).farms) {
+        if (f.id === 'main') continue
+        const rec = await idbGet<{ format: number; data: Uint8Array }>(keyFor(f.id))
+        if (!rec || rec.format !== DB_FORMAT) continue
+        const path = f.file.startsWith('/') ? f.file : '/data/' + f.file
+        py.FS.mkdirTree(path.slice(0, path.lastIndexOf('/')))
+        py.FS.writeFile(path, rec.data)
+      }
+    }
+  }
 
   progress(restored ? 'Starting the simulation…' : 'Generating the demo farm and its first days of history…')
   await py.runPythonAsync(`
@@ -153,13 +182,13 @@ rt = BrowserRuntime('${DB_PATH}', backfill_days=${restored ? 'None' : HISTORY_DA
 `)
   rt = py.globals.get('rt') as PyRuntime
   post({ t: 'ready', restored })
-  post({ t: 'state', json: rt.snapshot() })
+  post({ t: 'state', json: rt.snapshot(activeFarm) })
 
   let last = performance.now()
   setInterval(() => {
     void serial(() => {
       const now = performance.now()
-      const json = rt.tick((now - last) / 1000)
+      const json = rt.tick((now - last) / 1000, activeFarm)
       last = now
       post({ t: 'state', json })
     }).catch((e) => post({ t: 'warn', message: String(e) }))
@@ -171,21 +200,27 @@ self.onmessage = async (ev: MessageEvent<In>) => {
   const m = ev.data
   if (m.t === 'call') {
     try {
-      const out = JSON.parse(await serial(() => rt.request(m.method, m.url, m.body, m.user))) as { status: number; body: string }
+      const out = JSON.parse(await serial(() => rt.request(m.method, m.url, m.body, m.user, m.farm))) as { status: number; body: string }
       post({ t: 'reply', id: m.id, status: out.status, body: out.body })
       if (m.method !== 'GET') {
-        post({ t: 'state', json: await serial(() => rt.snapshot()) })
+        post({ t: 'state', json: await serial(() => rt.snapshot(activeFarm)) })
         saveSoon()
       }
     } catch (e) {
       post({ t: 'reply', id: m.id, status: 500, body: JSON.stringify({ detail: String(e) }) })
     }
+  } else if (m.t === 'farm') {
+    activeFarm = m.farm
+    if (rt) post({ t: 'state', json: await serial(() => rt.snapshot(activeFarm)) })
   } else if (m.t === 'save') {
     await save()
     post({ t: 'saved' })
   } else if (m.t === 'reset') {
     frozen = true
+    for (const id of (await idbGet<string[]>(IDB_IDS)) ?? []) await idbDelete(keyFor(id))
     await idbDelete(IDB_KEY)
+    await idbDelete(IDB_INDEX)
+    await idbDelete(IDB_IDS)
     post({ t: 'reset-done' })
   }
 }

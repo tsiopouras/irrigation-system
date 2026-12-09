@@ -3,6 +3,15 @@
 
 export const ENGINE = import.meta.env.VITE_ENGINE === '1'
 
+/** The farm on screen ('' = the default farm). */
+export function currentFarm(): string {
+  try {
+    return localStorage.getItem('farm') || ''
+  } catch {
+    return ''
+  }
+}
+
 type Out =
   | { t: 'progress'; stage: string }
   | { t: 'ready'; restored: boolean }
@@ -28,6 +37,7 @@ const waiters = new Map<string, () => void>()
 export function startEngine(h: Handlers) {
   if (worker) return
   worker = new Worker(new URL('../engine/worker.ts', import.meta.url), { type: 'module' })
+  worker.postMessage({ t: 'farm', farm: currentFarm() })
   worker.onmessage = (ev: MessageEvent<Out>) => {
     const m = ev.data
     switch (m.t) {
@@ -64,13 +74,18 @@ export function startEngine(h: Handlers) {
   window.addEventListener('pagehide', flush)
 }
 
-export function engineCall(method: string, url: string, body: unknown, user: string): Promise<{ status: number; body: string }> {
+export function engineCall(method: string, url: string, body: unknown, user: string, farm = ''): Promise<{ status: number; body: string }> {
   if (!worker) return Promise.reject(new Error('The engine is not running.'))
   const id = nextId++
   return new Promise((resolve) => {
     pending.set(id, resolve)
-    worker!.postMessage({ t: 'call', id, method, url, body: body === undefined ? '' : JSON.stringify(body), user })
+    worker!.postMessage({ t: 'call', id, method, url, body: body === undefined ? '' : JSON.stringify(body), user, farm })
   })
+}
+
+/** Show another farm (its state is sent right away). */
+export function engineSetFarm(farm: string) {
+  worker?.postMessage({ t: 'farm', farm })
 }
 
 function waitFor(kind: 'saved' | 'reset-done', msg: object): Promise<void> {
