@@ -9,6 +9,7 @@ import {
   Gauge,
   LayoutDashboard,
   Map as MapIcon,
+  MapPinned,
   Moon,
   Sun,
   SunMoon,
@@ -43,6 +44,7 @@ export const NAV: { to: string; label: string; icon: ReactNode; minRole?: 'admin
   { to: '/alerts', label: 'Alerts', icon: <Siren className="h-4 w-4" /> },
   { to: '/reports', label: 'Reports', icon: <FileText className="h-4 w-4" /> },
   { to: '/schedules', label: 'Irrigation Schedules', icon: <CalendarClock className="h-4 w-4" /> },
+  { to: '/setup', label: 'Farm setup', icon: <MapPinned className="h-4 w-4" />, minRole: 'admin' },
   { to: '/admin', label: 'Administration', icon: <FlaskConical className="h-4 w-4" /> },
   { to: '/settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
 ]
@@ -233,9 +235,15 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{_tx(snap.farm.name)}</span>
-          <span className="hidden shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title={_t('All devices and readings are simulated. No real equipment is connected.')}>
-            {_t('SIMULATION')}
-          </span>
+          {(() => {
+            const real = snap.devices.filter((d) => d.source === 'external').length
+            if (real === snap.devices.length && real > 0) return null
+            return (
+              <span className="hidden shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title={_t(real ? 'Some devices are simulated; the others are real devices.' : 'All devices and readings are simulated. No real equipment is connected.')}>
+                {_t(real ? 'PART SIMULATED' : 'SIMULATION')}
+              </span>
+            )
+          })()}
         </div>
         <div className="num truncate text-xs text-gray-500" title={_t('Simulation clock')}>
           {fmtClock(snap.sim.now)} · {_tx(snap.sim.running ? `${snap.sim.speed}× speed` : 'paused')}
@@ -387,7 +395,7 @@ function SimFooter() {
   const snap = useSnap()
   return (
     <div className="border-t border-gray-200 p-3 text-xs text-gray-500">
-      <div className="font-medium text-violet-700">{_t('Demo mode: simulated devices')}</div>
+      <div className="font-medium text-violet-700">{_t(snap.farm.is_demo ? 'Demo mode: simulated devices' : 'Simulated devices: {a} of {b}', { a: _v(snap.devices.filter((d) => d.source !== 'external').length), b: _v(snap.devices.length) })}</div>
       <div className="mt-0.5">{_t('Data source: {a}. Weather: {b}.', { a: _v(snap.sim.provider), b: _v(snap.sim.weather_provider) })}</div>
       <Link to="/admin" className="mt-1 inline-block text-water-700 hover:underline">
         {_t('Simulation controls →')}

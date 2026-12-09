@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { CloudRain, Droplets, Gauge, Thermometer, Waves, Wind } from 'lucide-react'
+import { CloudRain, Droplets, Gauge, MapPinned, Thermometer, Waves, Wind } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RangeTabs, TimeChart, useHistory, type Range } from '../components/charts'
@@ -7,7 +7,7 @@ import { ZoneButtons } from '../components/controls'
 import { AlertItem, EventFeed, RecommendationCard } from '../components/feed'
 import { Badge, Card, toneOf, HealthBadge, MoistureBar, PageHeader, StatusDot } from '../components/ui'
 import { ago, fmtTime, HEALTH_LABEL, litres, num, until } from '../lib/format'
-import { useSnap } from '../lib/store'
+import { useCan, useSnap } from '../lib/store'
 import type { Health, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
@@ -69,7 +69,7 @@ function HealthBanner() {
           <span className={clsx('text-base font-semibold', toneOf(h).text)}>{_t(h === 'ok' ? 'System healthy' : `System ${h === 'critical' ? 'critical' : h === 'warning' ? 'warning' : h === 'offline' ? 'offline' : 'no data'}`)}</span>
         </div>
         <p className="mt-1 text-sm text-gray-700">{_tx(o.health_text)}</p>
-        <p className="mt-1 text-xs text-gray-600">{_t('Last data received {a} · all values simulated', { a: _v(ago(o.last_update, snap.sim.now)) })}</p>
+        <p className="mt-1 text-xs text-gray-600">{_t(snap.devices.some((d) => d.source === 'external') ? 'Last data received {a}' : 'Last data received {a} · all values simulated', { a: _v(ago(o.last_update, snap.sim.now)) })}</p>
       </div>
       <div className="num flex flex-wrap gap-2 text-sm">
         {(['ok', 'warning', 'critical', 'offline'] as Health[]).map((k) => (
@@ -110,6 +110,41 @@ function UsageChart() {
   )
 }
 
+function SetupBanner() {
+  const snap = useSnap()
+  const isAdmin = useCan('admin')
+  const waiting = snap.devices.filter((d) => d.source === 'external' && d.runtime.connection === 'unknown').length
+  let text: string | null = null
+  let to = '/setup'
+  let cta = 'Set up your farm'
+  if (snap.farm.is_demo) {
+    if (!isAdmin) return null
+    text = 'You are looking at a demo farm. Draw your own farm on the map, place your equipment and test it with simulated devices.'
+  } else if (!snap.zones.length) {
+    text = 'Your farm has no irrigation zones yet. Draw them on the map.'
+    to = '/map?draw=1'
+    cta = 'Draw a zone'
+  } else if (!snap.devices.length) {
+    text = 'No equipment yet. Add your devices on the map, or add demo devices to try things out.'
+    to = '/map'
+    cta = 'Open the map'
+  } else if (waiting) {
+    text = _t('{a} real devices have not reported yet. Connect them with the farm’s device key.', { a: _v(waiting) })
+    to = '/settings'
+    cta = 'Connect devices'
+  }
+  if (!text) return null
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
+      <MapPinned className="h-5 w-5 shrink-0" />
+      <p className="min-w-0 flex-1">{_t(text)}</p>
+      <Link to={to} className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-strong">
+        {_t(cta)}
+      </Link>
+    </div>
+  )
+}
+
 export default function Overview() {
   const snap = useSnap()
   const o = snap.overview
@@ -120,6 +155,7 @@ export default function Overview() {
   return (
     <div className="space-y-4">
       <PageHeader title="Farm overview" description="Current state of the farm at a glance. Select a zone or device for details." />
+      <SetupBanner />
       <HealthBanner />
 
       {/* Alerts first on mobile */}

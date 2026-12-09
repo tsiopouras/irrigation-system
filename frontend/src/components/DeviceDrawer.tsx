@@ -111,7 +111,7 @@ export function DeviceDetailBody({ device, compact }: { device: Device; compact?
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <HealthBadge status={rt.status} />
-        <SimTag />
+        <SimTag real={device.source === 'external'} />
         {_tx(device.critical_device && <Badge tone="gray">{_t('Critical equipment')}</Badge>)}
       </div>
       <div className={`rounded-md border p-3 text-sm ${rt.status === 'ok' ? 'border-brand-200 bg-brand-50' : rt.status === 'critical' ? 'border-red-200 bg-red-50' : rt.status === 'warning' ? 'border-orange-200 bg-orange-50' : 'border-gray-200 bg-gray-50'}`}>
@@ -157,6 +157,9 @@ export function DeviceDetailBody({ device, compact }: { device: Device; compact?
             </div>
             <ValveButtons valve={device} size="md" />
           </div>
+          {rt.pending_command && (
+            <p className="rounded bg-water-50 p-2 text-xs text-water-700">{_t('Command "{a}" sent. Waiting for the device to confirm.', { a: _t(rt.pending_command.action) })}</p>
+          )}
           {_tx(rt.command_failed && (
             <p className="rounded bg-red-50 p-2 text-xs text-red-700">{_t('Last command failed: {a}', { a: _v(rt.command_failed.message) })}</p>
           ))}
@@ -172,8 +175,8 @@ export function DeviceDetailBody({ device, compact }: { device: Device; compact?
             ['Type', TYPE_LABEL[device.type]],
             ['Zone', zone ? <Link className="text-water-700 hover:underline" to={`/zones/${zone.id}`}>{_tx(zone.name)}</Link> : 'Not assigned to a zone'],
             ['Installed at', device.install_location || '—'],
-            ['Map position', `${num(device.position.x)} m E, ${num(device.position.y)} m N (local farm grid, simulated)`],
-            ['GPS', device.position.lat !== null ? `${device.position.lat}, ${device.position.lng}` : 'Not surveyed yet'],
+            ['Map position', device.position.lat !== null ? `${num(device.position.x)} m E, ${num(device.position.y)} m N of the farm's south-west corner` : `${num(device.position.x)} m E, ${num(device.position.y)} m N (local farm grid, simulated)`],
+            ['GPS', device.position.lat !== null ? `${device.position.lat?.toFixed(6)}, ${device.position.lng?.toFixed(6)}` : 'Not surveyed yet'],
             ['Communication', _t(device.comm)],
             ['Model / firmware', `${device.model || '—'} · ${device.firmware || '—'}`],
             ['Installed', fmtDate(device.installed_at)],

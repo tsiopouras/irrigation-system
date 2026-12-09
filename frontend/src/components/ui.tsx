@@ -106,7 +106,8 @@ export function StatusDot({ status, className }: { status: Health; className?: s
   return <span className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', toneOf(status).dot, className)} />
 }
 
-export function SimTag() {
+export function SimTag({ real = false }: { real?: boolean }) {
+  if (real) return <Badge tone="green" title="A real device that reports through the device API.">Real device</Badge>
   return <Badge tone="purple" title="This device and its readings are simulated. No real equipment is connected.">Simulated</Badge>
 }
 

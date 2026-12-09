@@ -1,10 +1,13 @@
 import clsx from 'clsx'
 import L from 'leaflet'
-import { Check, Layers, Move, PenLine, Plus, Trash2, Undo2, X } from 'lucide-react'
+import { Check, Cpu, Layers, Move, PenLine, Plus, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, Marker, Polygon, Polyline, Rectangle, Tooltip, useMap, useMapEvents, ZoomControl } from 'react-leaflet'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDetailBody } from '../components/DeviceDrawer'
+import { BaseLayerSwitch, BaseTiles, useBaseLayer } from '../components/GeoMap'
+import { demoDevicePlan } from '../lib/demoDevices'
+import { toGeo, toLocal, type XY } from '../lib/geo'
 import { ZoneButtons } from '../components/controls'
 import { draftFrom, ZoneFormModal } from '../components/ZoneForm'
 import { Badge, Button, toneOf, HealthBadge, KeyValue, MoistureBar, Select, SimTag } from '../components/ui'
@@ -53,8 +56,30 @@ const GLYPH: Record<DeviceType, string> = {
   gateway: '⌁',
 }
 
-/** Farm coordinates are metres on a local grid: x east, y north. Leaflet's CRS.Simple uses [lat, lng] = [y, x]. */
-const ll = (x: number, y: number): [number, number] => [y, x]
+/** Farm coordinates are metres on a local grid: x east, y north. A farm drawn on the real map has a geo
+ * origin and is shown on satellite / street tiles; the demo farm is a schematic on Leaflet's CRS.Simple,
+ * where [lat, lng] = [y, x]. */
+interface Projection {
+  geo: boolean
+  ll: (x: number, y: number) => [number, number]
+  xy: (lat: number, lng: number) => XY
+}
+function projection(origin: { lat: number; lng: number } | null): Projection {
+  if (!origin) return { geo: false, ll: (x, y) => [y, x], xy: (lat, lng) => [Math.round(lng), Math.round(lat)] }
+  return {
+    geo: true,
+    ll: (x, y) => {
+      const g = toGeo([x, y], origin)
+      return [g.lat, g.lng]
+    },
+    xy: (lat, lng) => {
+      const [x, y] = toLocal({ lat, lng }, origin)
+      return [Math.round(x * 100) / 100, Math.round(y * 100) / 100]
+    },
+  }
+}
+
+const PLACEABLE: DeviceType[] = ['valve', 'soil_moisture_sensor', 'temperature_sensor', 'humidity_sensor', 'flow_meter', 'pressure_sensor', 'pump', 'tank', 'weather_station', 'gateway']
 
 function deviceIcon(d: Device, selected: boolean, editing: boolean, dark: boolean) {
   const st = d.runtime.status
@@ -84,24 +109,26 @@ function zoneStyle(z: Zone, selected: boolean) {
   }
 }
 
-function FitBounds({ w, h }: { w: number; h: number }) {
+function FitBounds({ w, h, P }: { w: number; h: number; P: Projection }) {
   const map = useMap()
   useEffect(() => {
-    const fit = () => map.fitBounds([[0, 0], [h, w]], { padding: [16, 16] })
+    const fit = () => map.fitBounds([P.ll(0, 0), P.ll(w, h)], { padding: [16, 16] })
     fit()
     const ro = new ResizeObserver(() => {
       map.invalidateSize()
     })
     ro.observe(map.getContainer())
     return () => ro.disconnect()
-  }, [map, w, h])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, w, h, P.geo])
   return null
 }
 
-function ClickCapture({ onClick }: { onClick: (x: number, y: number) => void }) {
+function ClickCapture({ onClick, P }: { onClick: (x: number, y: number) => void; P: Projection }) {
   useMapEvents({
     click(e) {
-      onClick(Math.round(e.latlng.lng), Math.round(e.latlng.lat))
+      const [x, y] = P.xy(e.latlng.lat, e.latlng.lng)
+      onClick(x, y)
     },
   })
   return null
@@ -124,6 +151,13 @@ export default function MapPage() {
   const dark = usePrefs((s) => s.dark)
   const W = snap.farm.width_m
   const H = snap.farm.height_m
+  const origin = snap.farm.geo_origin
+  const P = useMemo(() => projection(origin), [origin?.lat, origin?.lng]) // eslint-disable-line react-hooks/exhaustive-deps
+  const ll = P.ll
+  const [baseLayer, setBaseLayer] = useBaseLayer()
+  const [placing, setPlacing] = useState<{ type: DeviceType; source: 'simulated' | 'external' } | null>(null)
+  const [showPalette, setShowPalette] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (params.get('draw') === '1' && canEdit) {
@@ -148,13 +182,43 @@ export default function MapPage() {
   const moveDevice = async (d: Device, x: number, y: number) => {
     x = Math.max(0, Math.min(W, x))
     y = Math.max(0, Math.min(H, y))
-    await runAction(() => api.put(`/api/devices/${d.id}`, { position: { x, y, lat: null, lng: null } }), { success: `${d.name} moved`, failure: 'Could not move the device' })
+    await runAction(() => api.put(`/api/devices/${d.id}`, { position: { x, y, lat: null, lng: null }, auto_zone: P.geo }), { success: `${d.name} moved`, failure: 'Could not move the device' })
+  }
+
+  const placeDevice = async (x: number, y: number) => {
+    if (!placing) return
+    const d = await runAction(() => api.post<Device>('/api/devices', { type: placing.type, source: placing.source, x, y }), { success: `${TYPE_LABEL[placing.type]} added`, failure: 'Could not add the device' })
+    if (d) setSel({ kind: 'device', id: d.id })
+  }
+
+  const addDemoDevices = async () => {
+    const zones = snap.zones.map((z) => ({ polygon: z.polygon as XY[], environment: z.environment }))
+    const existing = snap.devices.map((d) => ({ type: d.type, at: [d.position.x, d.position.y] as XY }))
+    const boundary = (snap.farm.boundary.length > 2 ? snap.farm.boundary : [[0, 0], [W, 0], [W, H], [0, H]]) as XY[]
+    const plan = demoDevicePlan(boundary, zones, existing)
+    if (!plan.length) return toast({ tone: 'info', title: 'Nothing to add', message: 'Every zone already has its basic equipment.' })
+    setBusy(true)
+    let added = 0
+    try {
+      for (const p of plan) {
+        await api.post('/api/devices', { type: p.type, source: 'simulated', x: Math.max(0, Math.min(W, p.at[0])), y: Math.max(0, Math.min(H, p.at[1])) })
+        added++
+      }
+      toast({ tone: 'success', title: _t('{a} demo devices added', { a: _v(added) }), message: 'They are simulated, so you can test everything now. Drag them to where the real ones are.' })
+    } catch (e) {
+      toast({ tone: 'error', title: 'Could not add every device', message: String((e as Error).message ?? e) })
+    } finally {
+      setBusy(false)
+    }
   }
 
   const onMapClick = (x: number, y: number) => {
     if (draw) {
       if (x < 0 || y < 0 || x > W || y > H) return toast({ tone: 'warning', title: 'Outside the farm', message: 'Zone points must be inside the farm boundary.' })
       setDraw({ ...draw, points: [...draw.points, [x, y]] })
+    } else if (placing) {
+      if (x < 0 || y < 0 || x > W || y > H) return toast({ tone: 'warning', title: 'Outside the farm', message: 'Place equipment inside the farm map.' })
+      placeDevice(x, y)
     } else setSel(null)
   }
 
@@ -180,7 +244,7 @@ export default function MapPage() {
       <aside className="hidden w-64 shrink-0 flex-col border-r border-gray-200 bg-surface xl:flex">
         <div className="border-b border-gray-100 px-3 py-2.5">
           <h1 className="text-sm font-semibold">{_t('Farm map')}</h1>
-          <p className="text-xs text-gray-500">{_t('Schematic layout on a local grid (metres). Not GPS surveyed.')}</p>
+          <p className="text-xs text-gray-500">{_t(P.geo ? 'Your farm on the map. Positions are where you placed the equipment.' : 'Schematic layout on a local grid (metres). Not GPS surveyed.')}</p>
         </div>
         <ul className="flex-1 divide-y divide-gray-100 overflow-y-auto">
           {snap.zones.map((z) => (
@@ -212,21 +276,22 @@ export default function MapPage() {
       {/* Map */}
       <div className="relative min-h-0 flex-1">
         <MapContainer
-          crs={L.CRS.Simple}
-          bounds={[[0, 0], [H, W]]}
-          minZoom={-2}
-          maxZoom={3}
+          key={P.geo ? `geo-${snap.farm.id}` : 'schematic'}
+          crs={P.geo ? L.CRS.EPSG3857 : L.CRS.Simple}
+          bounds={[ll(0, 0), ll(W, H)]}
+          minZoom={P.geo ? 3 : -2}
+          maxZoom={P.geo ? 21 : 3}
           zoomSnap={0.25}
-          maxBounds={[[-150, -150], [H + 150, W + 150]]}
-          attributionControl={false}
+          maxBounds={P.geo ? undefined : [[-150, -150], [H + 150, W + 150]]}
+          attributionControl={P.geo}
           zoomControl={false}
-          className={clsx('h-full w-full', draw && 'cursor-crosshair')}
+          className={clsx('h-full w-full', (draw || placing) && 'cursor-crosshair')}
         >
-          <FitBounds w={W} h={H} />
-          <ZoomControl position="bottomleft" />
-          <ClickCapture onClick={onMapClick} />
-          <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: dark ? '#3b4642' : '#9ca3af', weight: 1, fillColor: dark ? '#121714' : '#f7f8f4', fillOpacity: 1, interactive: false }} />
-          {_tx(snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />)}
+          <FitBounds w={W} h={H} P={P} />
+          <ZoomControl position="bottomleft" zoomInTitle={_t('Zoom in')} zoomOutTitle={_t('Zoom out')} />
+          <ClickCapture onClick={onMapClick} P={P} />
+          {P.geo ? <BaseTiles layer={baseLayer} /> : <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: dark ? '#3b4642' : '#9ca3af', weight: 1, fillColor: dark ? '#121714' : '#f7f8f4', fillOpacity: 1, interactive: false }} />}
+          {_tx(snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: P.geo ? '#fbbf24' : '#6b7280', weight: P.geo ? 2.5 : 1.5, dashArray: '8 6', fill: false, interactive: false }} />)}
 
           {_tx(layers.zones &&
             snap.zones.map((z) => (
@@ -234,8 +299,8 @@ export default function MapPage() {
                 key={z.id + z.polygon.join()}
                 positions={z.polygon.map(([x, y]) => ll(x, y))}
                 pathOptions={zoneStyle(z, sel?.id === z.id)}
-                eventHandlers={{ click: (e) => { if (draw) return; L.DomEvent.stopPropagation(e); setSel({ kind: 'zone', id: z.id }) } }}
-                interactive={!draw}
+                eventHandlers={{ click: (e) => { if (draw || placing) return; L.DomEvent.stopPropagation(e); setSel({ kind: 'zone', id: z.id }) } }}
+                interactive={!draw && !placing}
               >
                 <Tooltip permanent direction="center" className="zone-label">
                   {_tx(z.name)} · {num(z.metrics.moisture, 0)}%
@@ -265,7 +330,8 @@ export default function MapPage() {
                 click: () => !draw && setSel({ kind: 'device', id: d.id }),
                 dragend: (e) => {
                   const p = (e.target as L.Marker).getLatLng()
-                  moveDevice(d, Math.round(p.lng), Math.round(p.lat))
+                  const [x, y] = P.xy(p.lat, p.lng)
+                  moveDevice(d, x, y)
                 },
               }}
             >
@@ -312,16 +378,41 @@ export default function MapPage() {
                 <Button size="sm" variant={editLayout ? 'primary' : 'secondary'} icon={<Move className="h-4 w-4" />} onClick={() => setEditLayout(!editLayout)}>
                   {_tx(editLayout ? 'Done moving' : 'Move devices')}
                 </Button>
+                <div className="relative">
+                  <Button size="sm" variant={placing || showPalette ? 'primary' : 'secondary'} icon={<Cpu className="h-4 w-4" />} onClick={() => { if (placing) { setPlacing(null); setShowPalette(false) } else setShowPalette(!showPalette) }}>
+                    {_t(placing ? 'Stop adding' : 'Add device')}
+                  </Button>
+                  {showPalette && !placing && (
+                    <DevicePalette
+                      busy={busy}
+                      onPick={(type, source) => { setPlacing({ type, source }); setShowPalette(false); setSel(null) }}
+                      onDemo={() => { setShowPalette(false); addDemoDevices() }}
+                    />
+                  )}
+                </div>
                 <Button size="sm" className="xl:hidden" icon={<Plus className="h-4 w-4" />} onClick={() => { setSel(null); setDraw({ target: 'new', points: [] }) }}>
                   {_t('New zone')}
                 </Button>
               </>
             ))}
           </div>
-          <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">{_t('Schematic, simulated layout · 1 grid unit = 1 m')}</span>
+          {P.geo ? (
+            <BaseLayerSwitch layer={baseLayer} onChange={setBaseLayer} className="pointer-events-auto" />
+          ) : (
+            <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">{_t('Schematic, simulated layout · 1 grid unit = 1 m')}</span>
+          )}
         </div>
 
         {_tx(editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-white">{_t('Drag a marker to its installed position. Changes are saved immediately.')}</div>)}
+        {placing && (
+          <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(30rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-surface p-2.5 shadow-lg">
+            <Plus className="h-4 w-4 text-amber-600" />
+            <span className="flex-1 text-sm">{_t('Click the map to place a {a} ({b}). Each click adds one.', { a: TYPE_LABEL[placing.type].toLowerCase(), b: _t(placing.source === 'external' ? 'real device' : 'simulated') })}</span>
+            <Button size="sm" icon={<X className="h-4 w-4" />} onClick={() => setPlacing(null)}>
+              {_t('Done')}
+            </Button>
+          </div>
+        )}
 
         {_tx(draw && (
           <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(34rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-surface p-2.5 shadow-lg">
@@ -372,6 +463,7 @@ export default function MapPage() {
             {_tx(selDevice && (
               <div className="space-y-4">
                 {canEdit && <AssignZone device={selDevice} />}
+                {canEdit && <DeviceSetup device={selDevice} onRemoved={() => setSel(null)} />}
                 <DeviceDetailBody device={selDevice} compact />
               </div>
             ))}
@@ -380,6 +472,61 @@ export default function MapPage() {
       ))}
 
       {_tx(newZonePoly && <ZoneFormModal open polygon={newZonePoly} onClose={() => setNewZonePoly(null)} onSaved={(z) => setSel({ kind: 'zone', id: z.id })} />)}
+    </div>
+  )
+}
+
+function DevicePalette({ onPick, onDemo, busy }: { onPick: (t: DeviceType, s: 'simulated' | 'external') => void; onDemo: () => void; busy: boolean }) {
+  const [source, setSource] = useState<'simulated' | 'external'>('simulated')
+  return (
+    <div className="absolute top-full left-0 z-[600] mt-1 w-72 space-y-2 rounded-md border border-gray-200 bg-surface p-2.5 shadow-lg">
+      <Button size="sm" variant="water" className="w-full" icon={<Sparkles className="h-4 w-4" />} onClick={onDemo} disabled={busy}>
+        {_t(busy ? 'Adding…' : 'Add demo devices for testing')}
+      </Button>
+      <div role="group" aria-label={_t('Device source')} className="grid grid-cols-2 overflow-hidden rounded-md border border-gray-300 text-xs font-medium">
+        {(['simulated', 'external'] as const).map((s) => (
+          <button key={s} type="button" aria-pressed={source === s} onClick={() => setSource(s)} className={clsx('min-h-8 px-2 py-1.5', source === s ? (s === 'simulated' ? 'bg-violet-700 text-white' : 'bg-teal-700 text-white') : 'bg-surface text-gray-700 hover:bg-gray-50')}>
+            {_t(s === 'simulated' ? 'Simulated (for testing)' : 'Real device')}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        {PLACEABLE.map((t) => (
+          <button key={t} type="button" onClick={() => onPick(t, source)} className="flex min-h-8 items-center gap-1.5 rounded border border-gray-200 px-1.5 py-1 text-left text-xs hover:bg-gray-50">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-gray-400 text-[10px] font-bold">{GLYPH[t]}</span>
+            {TYPE_LABEL[t]}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function DeviceSetup({ device, onRemoved }: { device: Device; onRemoved: () => void }) {
+  const confirm = useStore((s) => s.confirm)
+  const real = device.source === 'external'
+  const switchSource = async () => {
+    const to = real ? 'simulated' : 'external'
+    if (!(await confirm({
+      title: real ? `Simulate ${device.name}?` : `Make ${device.name} a real device?`,
+      message: real ? 'The simulator plays this device from now on; data from the real device is refused.' : 'The simulator stops playing it. The device shows "waiting for first reading" until the real one reports through the device API (Settings → Connect devices).',
+      confirmLabel: real ? 'Use simulation' : 'Make real',
+    }))) return
+    await runAction(() => api.put(`/api/devices/${device.id}`, { source: to }), { success: real ? 'Device is simulated now' : 'Device is waiting for the real one', failure: 'Could not change the device' })
+  }
+  const remove = async () => {
+    if (!(await confirm({ title: `Remove ${device.name}?`, message: 'It disappears from the map and its schedules. Its past readings stay in the history.', confirmLabel: 'Remove device', tone: 'danger' }))) return
+    if (await runAction(() => api.del(`/api/devices/${device.id}`), { success: 'Device removed' })) onRemoved()
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-gray-200 p-2 text-xs">
+      <Badge tone={real ? 'green' : 'purple'}>{_t(real ? 'Real device' : 'Simulated')}</Badge>
+      <Button size="sm" onClick={switchSource}>
+        {_t(real ? 'Simulate instead' : 'Switch to real device')}
+      </Button>
+      <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove}>
+        {_t('Remove')}
+      </Button>
     </div>
   )
 }
@@ -420,7 +567,8 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
       <div className="flex flex-wrap gap-2">
         <HealthBadge status={m.health} />
         <ZoneStatusBadge zone={zone} />
-        <SimTag />
+        {devices.some((d) => d.source !== 'external') && <SimTag />}
+        {devices.some((d) => d.source === 'external') && <SimTag real />}
       </div>
       {_tx(m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', toneOf(m.health).bg, toneOf(m.health).text)}>{_tx(m.health_text)}</p>)}
       <div>

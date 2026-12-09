@@ -40,6 +40,7 @@ export interface DeviceRuntime {
   last_activation?: number | null
   runtime_today_s?: number
   command_failed?: { code: string; message: string; action: string; ts: number } | null
+  pending_command?: { id: string; action: string; ts: number } | null
 }
 
 export interface Device {
@@ -65,6 +66,8 @@ export interface Device {
   capacity_l: number | null
   critical_device: boolean
   notes: string
+  source: 'simulated' | 'external'
+  report_interval_s: number | null
   runtime: DeviceRuntime
 }
 

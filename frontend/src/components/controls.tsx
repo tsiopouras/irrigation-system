@@ -31,7 +31,7 @@ export function ValveButtons({ valve, size = 'sm' }: { valve: Device; size?: 'sm
           : 'Water to this valve’s area will stop.',
       confirmLabel: action === 'open' ? 'Open valve' : 'Close valve',
       tone: action === 'open' ? 'default' : 'warning',
-      details: [...warningsFor([valve]), 'This is a simulated valve. No real equipment will move.'],
+      details: [...warningsFor([valve]), valve.source === 'external' ? 'This is a real valve: the command is sent to the device, which must confirm it.' : 'This is a simulated valve. No real equipment will move.'],
     })
     if (!ok) return
     await runAction(() => api.post<ControlResult>(`/api/control/valves/${valve.id}/${action}`, { confirm: true }), {
@@ -127,7 +127,7 @@ export function ZoneButtons({ zone, compact }: { zone: Zone; compact?: boolean }
           {_tx(zone.runtime.next_scheduled && (
             <p className="text-xs text-gray-500">{_t('Next scheduled run: {a} ({b}).', { a: _v(fmtTime(zone.runtime.next_scheduled)), b: _v(until(zone.runtime.next_scheduled, snap.sim.now)) })}</p>
           ))}
-          <p className="text-xs text-gray-500">{_t('Simulated equipment: no real valves will move.')}</p>
+          <p className="text-xs text-gray-500">{_t(valves.some((v) => v.source === 'external') ? 'Real valves in this zone receive the command and must confirm it.' : 'Simulated equipment: no real valves will move.')}</p>
         </div>
       </Modal>
     </div>

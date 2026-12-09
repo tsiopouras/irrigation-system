@@ -666,8 +666,8 @@ class FarmService:
                 self.db.execute("UPDATE commands SET status = 'expired', data = ? WHERE id = ?",
                                 (json.dumps(data), pc["id"]))
             if rt["readings"].get("position") != rt.get("desired"):
-                msg = (f"{v.name} did not confirm the command within {COMMAND_TIMEOUT_S / 60:.0f} minutes. "
-                       "Check that the device is powered and polling for commands.")
+                msg = (f"{v.name} did not confirm the command within {COMMAND_TIMEOUT_S / 60:.0f} minutes; "
+                       "check that the device is powered and polling for commands.")
                 rt["command_failed"] = {"code": "TIMEOUT", "message": msg, "action": pc["action"], "ts": self.now}
                 self.log_event("command_failed", f"Command failed: {pc['action']} {v.name}", msg,
                                severity="warning", zone_id=v.zone_id, device_id=v.id, data={"code": "TIMEOUT"})

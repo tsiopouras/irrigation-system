@@ -1,6 +1,7 @@
 import clsx from 'clsx'
-import { FastForward, FlaskConical, Pause, Play, RotateCcw, ShieldAlert, Trash2, Wrench, X } from 'lucide-react'
+import { FastForward, FlaskConical, MapPinned, Pause, Play, RotateCcw, ShieldAlert, Trash2, Wrench, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useHistory } from '../components/charts'
 import { ValveButtons } from '../components/controls'
 import { AlertItem, EventFeed } from '../components/feed'
@@ -493,6 +494,11 @@ export default function Admin() {
       </div>
     )
 
+  const restoreDemo = async () => {
+    if (!(await confirm({ title: 'Restore the demo farm?', message: `${snap.farm.name} is replaced by the demo farm with generated history. Users and the device key are kept.`, confirmLabel: 'Restore demo farm', tone: 'danger' }))) return
+    await post('/api/setup/restore-demo', {}, 'Demo farm restored')
+  }
+
   const clearHistory = async () => {
     if (!(await confirm({ title: 'Delete all history?', message: 'All recorded readings, water usage, events, alerts and reports are deleted. Zones, devices, schedules, settings and users are kept.', confirmLabel: 'Delete history', tone: 'danger' }))) return
     await post('/api/admin/clear-history', {}, 'History cleared')
@@ -531,7 +537,21 @@ export default function Admin() {
           <EventFeed events={snap.events} limit={14} />
         </Card>
       </div>
-      <Card title="Danger zone" className="border-red-200">
+      <Card title="Danger zone" className="border-red-200" bodyClass="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-gray-700">{_t('Set up a different farm on the map. It replaces the current one.')}</p>
+          <Link to="/setup" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">
+            <MapPinned className="h-4 w-4" /> {_t('Farm setup')}
+          </Link>
+        </div>
+        {!snap.farm.is_demo && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-gray-700">{_t('Go back to the demo farm (7 zones, 50 simulated devices, generated history).')}</p>
+            <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={restoreDemo}>
+              {_t('Restore demo farm')}
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-gray-700">{_t('Delete recorded history (readings, usage, events, alerts, reports). Configuration is kept.')}</p>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={clearHistory}>

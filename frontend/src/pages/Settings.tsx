@@ -1,13 +1,15 @@
 import clsx from 'clsx'
-import { Pencil, Plug } from 'lucide-react'
+import { Copy, Eye, EyeOff, Pencil, Plug, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useHistory } from '../components/charts'
 import { ZoneFormModal } from '../components/ZoneForm'
-import { Badge, Button, Card, Field, Input, PageHeader, Select } from '../components/ui'
+import { Badge, Button, Card, Details, Field, Input, PageHeader, Select, StatusDot } from '../components/ui'
+import { ENGINE } from '../lib/engine'
+import { ago, TYPE_LABEL } from '../lib/format'
 import { api, ApiError } from '../lib/api'
 import { fmtDateTime } from '../lib/format'
-import { runAction, useCan, useSnap } from '../lib/store'
-import type { CropProfile, Settings as SettingsT, Severity, Zone } from '../lib/types'
+import { runAction, useCan, useSnap, useStore } from '../lib/store'
+import type { CropProfile, DeviceType, Health, Settings as SettingsT, Severity, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 const TABS = [
@@ -16,7 +18,7 @@ const TABS = [
   { id: 'monitoring', label: 'Monitoring' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'users', label: 'Users & roles' },
-  { id: 'integrations', label: 'Hardware integration' },
+  { id: 'integrations', label: 'Connect devices' },
   { id: 'audit', label: 'Audit log' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -336,7 +338,273 @@ interface Integrations {
 
 const SAMPLE = JSON.stringify({ device_id: 'SM-01', device_type: 'soil_moisture_sensor', ts: 0, readings: { soil_moisture: 31.5 }, battery: 78, signal: -70, seq: 1 }, null, 2)
 
-function IntegrationsTab() {
+interface IntegrationInfo {
+  device_key: string
+  endpoints: Record<string, string>
+  real_devices: { id: string; name: string; type: DeviceType; connection: string; last_seen: number | null }[]
+  commands: { id: string; device_id: string; action: string; created_at: number; status: string; requested_by: string; finished_at?: number }[]
+}
+
+function examples(base: string, key: string, sensorId: string, valveId: string) {
+  const curl = `# Send a reading
+curl -X POST ${base}/api/device-api/messages \\
+  -H "X-Device-Key: ${key}" -H "Content-Type: application/json" \\
+  -d '{"device_id": "${sensorId}", "readings": {"soil_moisture": 31.5}, "battery": 82}'
+
+# The answer lists commands waiting for these devices:
+# {"accepted": 1, "rejected": [], "commands": []}
+
+# A valve reports its position; open/close commands come back in "commands"
+curl -X POST ${base}/api/device-api/messages \\
+  -H "X-Device-Key: ${key}" -H "Content-Type: application/json" \\
+  -d '{"device_id": "${valveId}", "readings": {"position": "closed", "flow": 0}}'
+
+# Confirm a command after carrying it out
+curl -X POST ${base}/api/device-api/commands/COMMAND_ID/ack \\
+  -H "X-Device-Key: ${key}" -H "Content-Type: application/json" \\
+  -d '{"ok": true, "position": "open"}'`
+  const python = `import time, requests
+
+BASE = "${base}"
+HEADERS = {"X-Device-Key": "${key}"}
+
+def read_soil_moisture():
+    return 31.5  # replace with your sensor reading (%)
+
+def set_valve(open_it):
+    pass  # switch your relay / solenoid here
+
+valve_open = False
+while True:
+    msgs = [
+        {"device_id": "${sensorId}", "readings": {"soil_moisture": read_soil_moisture()}},
+        {"device_id": "${valveId}", "readings": {"position": "open" if valve_open else "closed"}},
+    ]
+    r = requests.post(f"{BASE}/api/device-api/messages", json={"messages": msgs}, headers=HEADERS, timeout=10)
+    for cmd in r.json().get("commands", []):
+        valve_open = cmd["action"] == "open"
+        set_valve(valve_open)
+        requests.post(f"{BASE}/api/device-api/commands/{cmd['id']}/ack", headers=HEADERS, timeout=10,
+                      json={"ok": True, "position": "open" if valve_open else "closed"})
+    time.sleep(60)`
+  const esp32 = `// ESP32 (Arduino): soil moisture probe on GPIO34, valve relay on GPIO26.
+// Libraries: WiFi, HTTPClient (built in), ArduinoJson 7.
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+
+const char* WIFI_SSID = "your-wifi";
+const char* WIFI_PASS = "your-password";
+const char* BASE = "${base}";
+const char* KEY = "${key}";
+const int SOIL_PIN = 34, RELAY_PIN = 26;
+bool valveOpen = false;
+
+float soilMoisture() {            // calibrate: dry and wet raw values of your probe
+  int raw = analogRead(SOIL_PIN);
+  return constrain(map(raw, 3200, 1300, 0, 100), 0, 100);
+}
+
+String post(const String& path, const String& body) {
+  HTTPClient http;
+  http.begin(String(BASE) + path);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Device-Key", KEY);
+  int code = http.POST(body);
+  String out = code > 0 ? http.getString() : "";
+  http.end();
+  return out;
+}
+
+void setup() {
+  pinMode(RELAY_PIN, OUTPUT);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) delay(500);
+}
+
+void loop() {
+  JsonDocument msg;
+  JsonArray list = msg["messages"].to<JsonArray>();
+  JsonObject s = list.add<JsonObject>();
+  s["device_id"] = "${sensorId}";
+  s["readings"]["soil_moisture"] = soilMoisture();
+  JsonObject v = list.add<JsonObject>();
+  v["device_id"] = "${valveId}";
+  v["readings"]["position"] = valveOpen ? "open" : "closed";
+  String body; serializeJson(msg, body);
+
+  JsonDocument res;
+  if (!deserializeJson(res, post("/api/device-api/messages", body))) {
+    for (JsonObject cmd : res["commands"].as<JsonArray>()) {
+      valveOpen = String((const char*)cmd["action"]) == "open";
+      digitalWrite(RELAY_PIN, valveOpen ? HIGH : LOW);
+      String ack = String("{\\"ok\\":true,\\"position\\":\\"") + (valveOpen ? "open" : "closed") + "\\"}";
+      post(String("/api/device-api/commands/") + (const char*)cmd["id"] + "/ack", ack);
+    }
+  }
+  delay(60000);  // report every minute
+}`
+  return { curl, python, esp32 }
+}
+
+function ConnectDevices() {
+  const snap = useSnap()
+  const isAdmin = useCan('admin')
+  const confirm = useStore((s) => s.confirm)
+  const toast = useStore((s) => s.toast)
+  const { data } = useHistory<IntegrationInfo>(isAdmin ? '/api/integration' : null, 3000)
+  const [show, setShow] = useState(false)
+  const [lang, setLang] = useState<'curl' | 'python' | 'esp32'>('curl')
+  const base = typeof window !== 'undefined' ? window.location.origin : ''
+  const real = snap.devices.filter((d) => d.source === 'external')
+  const sensorId = real.find((d) => d.type === 'soil_moisture_sensor')?.id ?? 'SM-01'
+  const valveId = real.find((d) => d.type === 'valve')?.id ?? 'V-01'
+  const key = data?.device_key ?? ''
+  const ex = examples(base, show ? key : 'YOUR_DEVICE_KEY', sensorId, valveId)
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast({ tone: 'success', title: _t('{a} copied', { a: _t(what) }) })
+    } catch {
+      toast({ tone: 'warning', title: 'Copy failed', message: 'Select the text and copy it by hand.' })
+    }
+  }
+  const rotate = async () => {
+    if (!(await confirm({ title: 'Create a new device key?', message: 'Devices that use the current key are refused until you update them with the new one.', confirmLabel: 'Create new key', tone: 'danger' }))) return
+    await runAction(() => api.post('/api/integration/rotate-key', {}), { success: 'New device key created', failure: 'The key could not be replaced' })
+  }
+  return (
+    <div className="space-y-4">
+      {ENGINE && (
+        <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">
+          <div className="font-medium">{_t('Real devices need the server version')}</div>
+          <p className="mt-1">{_t('This copy of the app runs only in your browser, so devices on your farm cannot reach it. Install the server version (README → Run on a server) and open it from its own address; everything on this page then works as shown.')}</p>
+        </div>
+      )}
+      <Card title="Connect real devices" subtitle="Any device that can send HTTPS requests: ESP32/Arduino, Raspberry Pi, PLC gateways, LoRaWAN network servers (via webhook)">
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm text-gray-700">
+          <li>{_t('Place the device on the map and mark it as a real device (Map → Add device, or switch an existing one).')}</li>
+          <li>{_t('The device sends its readings to the messages address with the farm’s device key, every minute or so.')}</li>
+          <li>{_t('Valves also report their position. Open/close commands come back in the answer; the device carries them out and confirms them.')}</li>
+        </ol>
+        {isAdmin ? (
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            <Field label="Server address" group>
+              <code className="block rounded-md bg-gray-50 px-2.5 py-1.5 text-xs break-all">{base}/api/device-api/messages</code>
+            </Field>
+            <Field label="Device key (keep it secret)" group>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <code className="min-w-0 flex-1 rounded-md bg-gray-50 px-2.5 py-1.5 text-xs break-all">{key ? (show ? key : '•'.repeat(24)) : '…'}</code>
+                <Button size="sm" variant="ghost" aria-label={_t(show ? 'Hide key' : 'Show key')} icon={show ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />} onClick={() => setShow(!show)} />
+                <Button size="sm" variant="ghost" aria-label={_t('Copy key')} icon={<Copy className="h-3.5 w-3.5" />} onClick={() => copy(key, 'Device key')} disabled={!key} />
+                <Button size="sm" variant="ghost" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={rotate}>
+                  {_t('New key')}
+                </Button>
+              </div>
+            </Field>
+          </div>
+        ) : (
+          <p className="mt-3 rounded-md bg-gray-50 p-2 text-xs text-gray-600">{_t('The device key is shown to administrators only.')}</p>
+        )}
+      </Card>
+
+      <Card title="Examples" subtitle={_t('Ready to use with your devices ({a}, {b}). The key is filled in when shown above.', { a: sensorId, b: valveId })} actions={<Button size="sm" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => copy(ex[lang], 'Example')}>{_t('Copy')}</Button>}>
+        <div className="mb-2 flex gap-1" role="tablist">
+          {(['curl', 'python', 'esp32'] as const).map((l) => (
+            <button key={l} role="tab" aria-selected={lang === l} onClick={() => setLang(l)} className={clsx('rounded-md px-2.5 py-1 text-xs font-medium', lang === l ? 'bg-accent text-white' : 'text-gray-600 hover:bg-gray-100')}>
+              {l === 'curl' ? 'curl' : l === 'python' ? 'Python' : 'ESP32 (Arduino)'}
+            </button>
+          ))}
+        </div>
+        <pre className="max-h-[28rem] overflow-auto rounded-md bg-gray-900 p-3 text-[11px] leading-relaxed text-gray-100">{ex[lang]}</pre>
+        <Details summary="Message format">
+          <ul className="list-disc space-y-1 pl-5 text-xs text-gray-600">
+            <li>{_t('device_id (required): the id shown on the map, e.g. {a}.', { a: sensorId })}</li>
+            <li>{_t('readings: soil_moisture (%), temperature (°C), humidity (%), flow (L/min), pressure (bar), level (%) for tanks, position ("open"/"closed") and flow for valves, running/pressure/flow/temperature for pumps.')}</li>
+            <li>{_t('Optional: battery (%), signal (dBm), error_codes, ts (unix seconds; the arrival time is used when it is missing or off by more than 10 minutes), seq (to drop repeated deliveries).')}</li>
+            <li>{_t('Send one message, a list, or {"messages": [...]} with up to 500 at once. The key can also go in "Authorization: Bearer …".')}</li>
+            <li>{_t('A device that stops reporting is marked offline after the time set in Settings → Monitoring (or 2.5× its reporting interval). A command not confirmed within 3 minutes raises an alert.')}</li>
+          </ul>
+        </Details>
+      </Card>
+
+      <Card title="Real devices" subtitle={_t('{a} on this farm', { a: _v(real.length) })} bodyClass="p-0">
+        {real.length === 0 ? (
+          <p className="p-4 text-sm text-gray-500">{_t('No real devices yet. Add one on the map with “Add device → Real device”, or switch an existing device.')}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
+                <tr>
+                  <th className="px-4 py-2">{_t('Device')}</th>
+                  <th className="px-3 py-2">{_t('Type')}</th>
+                  <th className="px-3 py-2">{_t('Connection')}</th>
+                  <th className="px-3 py-2">{_t('Last data')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {real.map((d) => {
+                  const c = d.runtime.connection
+                  const h: Health = c === 'online' ? 'ok' : c === 'intermittent' ? 'warning' : c === 'offline' ? 'offline' : 'unknown'
+                  return (
+                    <tr key={d.id}>
+                      <td className="px-4 py-2">
+                        <code className="text-xs">{d.id}</code> {_tx(d.name)}
+                      </td>
+                      <td className="px-3 py-2">{TYPE_LABEL[d.type]}</td>
+                      <td className="px-3 py-2">
+                        <span className="inline-flex items-center gap-1.5">
+                          <StatusDot status={h} />
+                          {_t(c === 'unknown' ? 'waiting for first reading' : c)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-xs text-gray-600">{d.runtime.last_seen ? ago(d.runtime.last_seen, snap.sim.now) : '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {isAdmin && (data?.commands.length ?? 0) > 0 && (
+        <Card title="Recent commands to real devices" bodyClass="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
+                <tr>
+                  <th className="px-4 py-2">{_t('Time')}</th>
+                  <th className="px-3 py-2">{_t('Device')}</th>
+                  <th className="px-3 py-2">{_t('Action')}</th>
+                  <th className="px-3 py-2">{_t('By')}</th>
+                  <th className="px-3 py-2">{_t('Status')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {data!.commands.map((c) => (
+                  <tr key={c.id}>
+                    <td className="num px-4 py-1.5 text-xs text-gray-600">{fmtDateTime(c.created_at)}</td>
+                    <td className="px-3 py-1.5">
+                      <code className="text-xs">{c.device_id}</code>
+                    </td>
+                    <td className="px-3 py-1.5">{_t(c.action)}</td>
+                    <td className="px-3 py-1.5">{c.requested_by}</td>
+                    <td className="px-3 py-1.5">
+                      <Badge tone={c.status === 'done' ? 'green' : c.status === 'failed' || c.status === 'expired' ? 'red' : c.status === 'superseded' ? 'gray' : 'blue'}>{_t(`command ${c.status}`)}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </div>
+  )
+}
+
+function MessageTester() {
   const snap = useSnap()
   const { data } = useHistory<Integrations>('/api/integrations', 60000)
   const [msg, setMsg] = useState(() => SAMPLE.replace('"ts": 0', `"ts": ${Math.round(snap.sim.now)}`))
@@ -357,12 +625,13 @@ function IntegrationsTab() {
   }
   return (
     <div className="space-y-4">
+      <ConnectDevices />
       <Card title="Data sources">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-md border border-violet-200 bg-violet-50 p-3 text-sm">
             <div className="text-xs text-violet-700">{_t('Device data provider (active)')}</div>
             <div className="font-semibold">{_tx(data?.active_provider.name ?? '…')}</div>
-            <div className="text-xs text-gray-600">{_t('All devices are simulated. Swap in HardwareProvider to connect real equipment; the rest of the platform does not change.')}</div>
+            <div className="text-xs text-gray-600">{_t('Plays every device marked as simulated. Real devices report through the device API above.')}</div>
           </div>
           <div className="rounded-md border border-violet-200 bg-violet-50 p-3 text-sm">
             <div className="text-xs text-violet-700">{_t('Weather provider (active)')}</div>
@@ -371,7 +640,7 @@ function IntegrationsTab() {
           </div>
         </div>
       </Card>
-      <Card title="Prepared hardware adapters" subtitle="Interfaces are in place; none is connected in this demo">
+      <Card title="Other connection options (planned)" subtitle="Direct MQTT, Modbus and LoRaWAN adapters: interfaces are in place, not connected yet. Today, connect these through a gateway that calls the device API.">
         <div className="grid gap-3 md:grid-cols-2">
           {(data?.adapters ?? []).map((a) => (
             <div key={a.kind} className="rounded-md border border-gray-200 p-3">
@@ -470,7 +739,7 @@ export default function Settings() {
       {_tx(tab === 'monitoring' && <MonitoringSettings />)}
       {_tx(tab === 'notifications' && <Notifications />)}
       {_tx(tab === 'users' && <Users />)}
-      {_tx(tab === 'integrations' && <IntegrationsTab />)}
+      {_tx(tab === 'integrations' && <MessageTester />)}
       {_tx(tab === 'audit' && <Audit />)}
     </div>
   )
