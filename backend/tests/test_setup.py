@@ -111,7 +111,7 @@ def test_irrigation_and_alerts_work_on_a_user_farm(farm: Api):
     assert z["metrics"]["flow"] > 100 and z["metrics"]["status"] == "irrigating"
     farm.advance(15)
     z = next(z for z in farm.get("/api/state")["zones"] if z["id"] == "Z-01")
-    assert z["metrics"]["status"] == "idle" and z["metrics"]["litres_today"] > 1000
+    assert z["metrics"]["status"] == "idle" and z["metrics"]["litres_24h"] > 1000
 
 
 @pytest.mark.parametrize("test_id,rule", [
