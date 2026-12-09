@@ -3,19 +3,11 @@ import { useMemo, useState } from 'react'
 import { useHistory } from '../components/charts'
 import { AlertItem } from '../components/feed'
 import { Card, Empty, Field, Input, PageHeader, Segmented, Select, Stat } from '../components/ui'
-import { isoDate } from '../lib/format'
+import { dayStartInTz, isoDate } from '../lib/format'
 import { useSnap } from '../lib/store'
 import type { Alert } from '../lib/types'
 
 type StatusFilter = 'open' | 'active' | 'acknowledged' | 'resolved' | 'all'
-
-/** Midnight of a YYYY-MM-DD date in the farm timezone, as unix seconds. */
-function dayStart(date: string, tz: string): number {
-  const utc = Date.parse(`${date}T00:00:00Z`) / 1000
-  const asLocal = new Date(new Date(utc * 1000).toLocaleString('en-US', { timeZone: tz })).getTime() / 1000
-  const asUtc = new Date(new Date(utc * 1000).toLocaleString('en-US', { timeZone: 'UTC' })).getTime() / 1000
-  return utc - (asLocal - asUtc)
-}
 
 export default function Alerts() {
   const snap = useSnap()
@@ -32,8 +24,8 @@ export default function Alerts() {
     if (severity !== 'all') p.set('severity', severity)
     if (zone !== 'all') p.set('zone_id', zone)
     if (q.trim()) p.set('q', q.trim())
-    if (from) p.set('since', String(dayStart(from, snap.sim.timezone)))
-    if (to) p.set('until', String(dayStart(to, snap.sim.timezone) + 86400))
+    if (from) p.set('since', String(dayStartInTz(from, snap.sim.timezone)))
+    if (to) p.set('until', String(dayStartInTz(to, snap.sim.timezone) + 86400))
     return `/api/alerts?${p}`
   }, [status, severity, zone, q, from, to, snap.sim.timezone])
   const { data, loading } = useHistory<Alert[]>(url, 3000)

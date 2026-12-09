@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import L from 'leaflet'
 import { Check, Layers, Move, PenLine, Plus, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { MapContainer, Marker, Polygon, Polyline, Rectangle, Tooltip, useMap, useMapEvents } from 'react-leaflet'
+import { MapContainer, Marker, Polygon, Polyline, Rectangle, Tooltip, useMap, useMapEvents, ZoomControl } from 'react-leaflet'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDetailBody } from '../components/DeviceDrawer'
 import { ZoneButtons } from '../components/controls'
@@ -75,7 +75,7 @@ function zoneStyle(z: Zone, selected: boolean) {
     color: selected ? '#f59e0b' : color,
     weight: selected ? 3 : 1.5,
     fillColor: irrigating ? '#2b87bd' : h === 'ok' ? '#6fae7f' : color,
-    fillOpacity: irrigating ? 0.3 : h === 'ok' ? 0.18 : 0.22,
+    fillOpacity: irrigating ? 0.3 : h === 'ok' ? 0.18 : h === 'critical' ? 0.22 : 0.12,
     dashArray: z.runtime.paused ? '6 4' : undefined,
   }
 }
@@ -214,9 +214,11 @@ export default function MapPage() {
           zoomSnap={0.25}
           maxBounds={[[-150, -150], [H + 150, W + 150]]}
           attributionControl={false}
+          zoomControl={false}
           className={clsx('h-full w-full', draw && 'cursor-crosshair')}
         >
           <FitBounds w={W} h={H} />
+          <ZoomControl position="bottomleft" />
           <ClickCapture onClick={onMapClick} />
           <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: '#9ca3af', weight: 1, fillColor: '#f7f8f4', fillOpacity: 1, interactive: false }} />
           {snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />}

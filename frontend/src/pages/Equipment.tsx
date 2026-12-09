@@ -37,7 +37,7 @@ export default function Equipment() {
   )
 
   const faults = snap.alerts
-    .filter((a) => a.status !== 'resolved' && a.device_ids.length > 0 && a.severity !== 'info')
+    .filter((a) => a.status !== 'resolved' && a.target_type === 'device' && a.severity !== 'info')
     .sort((a, b) => (a.severity === b.severity ? b.created_at - a.created_at : a.severity === 'critical' ? -1 : 1))
   const counts = snap.overview.devices
   const maintenance = snap.alerts.filter((a) => a.status !== 'resolved' && a.rule === 'maintenance_due')

@@ -75,9 +75,9 @@ export default function Weather() {
             {w.daily.map((d) => (
               <li key={d.date} className="flex items-center gap-3 px-4 py-2 text-sm">
                 <span className="w-24 shrink-0 font-medium">{fmtDay(d.ts)}</span>
-                <span className="min-w-0 flex-1 truncate text-gray-600">{d.condition}</span>
-                <span className="num w-16 text-right text-xs text-water-700">{d.rain_mm >= 0.5 ? `${num(d.rain_mm, 1)} mm` : ''}</span>
-                <span className="num w-20 text-right">
+                <span className="min-w-0 flex-1 text-gray-600">{d.condition}</span>
+                <span className="num w-14 shrink-0 text-right text-xs text-water-700">{d.rain_mm >= 0.5 ? `${num(d.rain_mm, 1)} mm` : ''}</span>
+                <span className="num w-20 shrink-0 text-right">
                   {num(d.temp_min, 0)}° / <b>{num(d.temp_max, 0)}°</b>
                 </span>
               </li>

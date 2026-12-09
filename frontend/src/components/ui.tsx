@@ -174,7 +174,7 @@ export function Segmented<T extends string>({ options, value, onChange, size = '
   size?: 'sm' | 'md'
 }) {
   return (
-    <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5" role="tablist">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-md border border-gray-300 bg-white p-0.5" role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -182,7 +182,7 @@ export function Segmented<T extends string>({ options, value, onChange, size = '
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={clsx(
-            'rounded px-2.5 font-medium transition-colors',
+            'rounded px-2.5 font-medium whitespace-nowrap transition-colors',
             size === 'sm' ? 'py-0.5 text-xs' : 'py-1 text-sm',
             o.value === value ? 'bg-brand-700 text-white' : 'text-gray-600 hover:bg-gray-100',
           )}

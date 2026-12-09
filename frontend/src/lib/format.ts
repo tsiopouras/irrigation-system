@@ -124,3 +124,11 @@ export function deviceReading(d: { type: DeviceType; unit: string | null; runtim
       return `${num(v, d.type === 'pressure_sensor' ? 2 : 1)} ${d.unit ?? ''}`
   }
 }
+
+/** Midnight of a YYYY-MM-DD date in the given timezone, as unix seconds. */
+export function dayStartInTz(date: string, tz: string): number {
+  const utc = Date.parse(`${date}T00:00:00Z`) / 1000
+  const asLocal = new Date(new Date(utc * 1000).toLocaleString('en-US', { timeZone: tz })).getTime() / 1000
+  const asUtc = new Date(new Date(utc * 1000).toLocaleString('en-US', { timeZone: 'UTC' })).getTime() / 1000
+  return utc - (asLocal - asUtc)
+}

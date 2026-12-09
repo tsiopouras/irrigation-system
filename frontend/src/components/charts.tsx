@@ -132,7 +132,7 @@ export function TimeChart({ data, series, range, height = 240, yDomain, yRightDo
       <ComposedChart data={data} margin={{ top: 6, right: hasRight ? 4 : 12, bottom: 0, left: -8 }}>
         <CartesianGrid stroke="#eef0f2" vertical={false} />
         <XAxis dataKey="ts" tickFormatter={tick} tick={{ fontSize: 11, fill: '#6b7280' }} minTickGap={36} stroke="#d1d5db" />
-        <YAxis yAxisId="left" domain={yDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: '#6b7280' }} stroke="#d1d5db" width={44} unit={unit} tickFormatter={compactTick} />
+        <YAxis yAxisId="left" domain={yDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: '#6b7280' }} stroke="#d1d5db" width={unit ? 52 : 44} unit={unit} tickFormatter={compactTick} />
         {hasRight && <YAxis yAxisId="right" orientation="right" domain={yRightDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: '#6b7280' }} stroke="#d1d5db" width={40} tickFormatter={compactTick} />}
         {bands?.map((b, i) => (
           <ReferenceArea key={i} yAxisId="left" y1={b.y1} y2={b.y2} fill={b.color} fillOpacity={0.35} ifOverflow="hidden" />
