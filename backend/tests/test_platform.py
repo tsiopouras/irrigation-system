@@ -386,3 +386,36 @@ def test_intermittent_link_raises_one_alert_not_repeated_disconnects(normal_api:
     rules = [a["rule"] for a in raised]
     assert "intermittent_comm" in rules
     assert rules.count("device_offline") <= 1, rules
+
+
+def test_editing_zone_and_schedule_keeps_them_usable(normal_api: Api):
+    """Edits must keep nested settings as proper models so monitoring, reset and snapshots keep working."""
+    zone = next(z for z in normal_api.get("/api/state")["zones"] if z["id"] == "Z-OR")
+    body = {k: zone[k] for k in ("name", "crop_id", "environment", "soil_type", "daily_water_target_l",
+                                 "pressure_min_bar", "pressure_max_bar", "notes")}
+    body["thresholds"] = {"moisture_low": 33}
+    r = normal_api.c.put("/api/zones/Z-OR", json=body)
+    assert r.status_code == 200, r.text
+    sched = next(s for s in normal_api.get("/api/state")["schedules"] if s["zone_id"] == "Z-OR")
+    upd = {k: sched[k] for k in ("name", "zone_id", "valve_ids", "start_time", "duration_min", "repeat",
+                                 "enabled", "skip_if_rain", "rain_skip_mm")}
+    upd["duration_min"] = 33
+    r = normal_api.c.put(f"/api/schedules/{sched['id']}", json=upd)
+    assert r.status_code == 200, r.text
+    normal_api.advance(5)
+    normal_api.post("/api/admin/sim", {"action": "reset"})
+    st = normal_api.get("/api/state")
+    z = next(z for z in st["zones"] if z["id"] == "Z-OR")
+    assert z["thresholds_effective"]["moisture_low"] == 33
+    s2 = next(s for s in st["schedules"] if s["id"] == sched["id"])
+    assert s2["duration_min"] == 33 and s2["repeat_text"]
+
+
+def test_recording_maintenance_closes_the_reminder(normal_api: Api):
+    normal_api.s.set_last_maintenance("FM-03", normal_api.s.now - 176 * 86400)
+    normal_api.advance(2)
+    assert "maintenance_due" in normal_api.rules()
+    normal_api.post("/api/devices/FM-03/maintenance", {"kind": "Meter recalibrated"})
+    assert "maintenance_due" not in normal_api.rules()
+    normal_api.advance(10)
+    assert "maintenance_due" not in normal_api.rules()

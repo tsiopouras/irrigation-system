@@ -91,7 +91,7 @@ function ScheduleForm({ schedule, onClose }: { schedule?: Schedule; onClose: () 
           </Select>
         </Field>
         {d.repeat.type === 'weekly' ? (
-          <Field label="Days">
+          <Field group label="Days">
             <div className="flex flex-wrap gap-1">
               {DAYS.map((name, i) => {
                 const on = d.repeat.days.includes(i)
@@ -123,7 +123,7 @@ function ScheduleForm({ schedule, onClose }: { schedule?: Schedule; onClose: () 
         )}
       </div>
 
-      <Field label="Valves" className="mt-3" hint="Leave all unticked to use every valve in the zone.">
+      <Field group label="Valves" className="mt-3" hint="Leave all unticked to use every valve in the zone.">
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {valves.map((v) => (
             <label key={v.id} className="flex items-center gap-1.5 text-sm">

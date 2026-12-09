@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDetailBody } from '../components/DeviceDrawer'
 import { ZoneButtons } from '../components/controls'
 import { draftFrom, ZoneFormModal } from '../components/ZoneForm'
-import { Badge, Button, HEALTH_TONE, HealthBadge, KeyValue, MoistureBar, Select, SimTag } from '../components/ui'
+import { Badge, Button, toneOf, HealthBadge, KeyValue, MoistureBar, Select, SimTag } from '../components/ui'
 import { api } from '../lib/api'
 import { deviceReading, fmtTime, litres, num, TYPE_LABEL } from '../lib/format'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
@@ -62,14 +62,14 @@ function deviceIcon(d: Device, selected: boolean, editing: boolean) {
   const size = big ? 26 : 20
   const fill = isValve ? (open ? '#1f6f9f' : '#ffffff') : '#ffffff'
   const text = isValve && open ? '#ffffff' : '#374151'
-  const ring = HEALTH_TONE[st].hex
+  const ring = toneOf(st).hex
   const html = `<div class="${st === 'critical' ? 'pulse-critical' : ''}" style="width:${size}px;height:${size}px;border-radius:${isValve ? '4px' : '50%'};background:${fill};border:2.5px solid ${st === 'ok' ? (isValve ? '#1f6f9f' : '#4b5563') : ring};display:flex;align-items:center;justify-content:center;font:600 ${big ? 13 : 10}px/1 Inter,system-ui,sans-serif;color:${text};box-shadow:${selected ? '0 0 0 3px #f59e0b' : '0 1px 2px rgba(0,0,0,.25)'};${st === 'offline' ? 'opacity:.6;border-style:dashed;' : ''}${editing ? 'cursor:move;' : ''}">${GLYPH[d.type]}</div>`
   return L.divIcon({ html, className: 'map-marker', iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
 }
 
 function zoneStyle(z: Zone, selected: boolean) {
   const h: Health = z.metrics.health
-  const color = h === 'ok' ? '#2f7a4a' : HEALTH_TONE[h].hex
+  const color = h === 'ok' ? '#2f7a4a' : toneOf(h).hex
   const irrigating = z.metrics.status === 'irrigating'
   return {
     color: selected ? '#f59e0b' : color,
@@ -268,7 +268,7 @@ export default function MapPage() {
                 <div className="text-xs">
                   <div className="font-semibold">{d.name}</div>
                   <div>{deviceReading(d)}</div>
-                  {d.runtime.status !== 'ok' && <div style={{ color: HEALTH_TONE[d.runtime.status].hex }}>{d.runtime.status_text}</div>}
+                  {d.runtime.status !== 'ok' && <div style={{ color: toneOf(d.runtime.status).hex }}>{d.runtime.status_text}</div>}
                 </div>
               </Tooltip>
             </Marker>
@@ -419,7 +419,7 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
         <ZoneStatusBadge zone={zone} />
         <SimTag />
       </div>
-      {m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', HEALTH_TONE[m.health].bg, HEALTH_TONE[m.health].text)}>{m.health_text}</p>}
+      {m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', toneOf(m.health).bg, toneOf(m.health).text)}>{m.health_text}</p>}
       <div>
         <div className="mb-1 flex justify-between text-xs text-gray-500">
           <span>Soil moisture</span>
@@ -456,7 +456,7 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
         <div className="flex flex-wrap gap-1">
           {devices.map((d) => (
             <button key={d.id} onClick={() => onSelectDevice(d.id)} className="inline-flex items-center gap-1 rounded border border-gray-200 px-1.5 py-0.5 text-xs hover:bg-gray-50">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: HEALTH_TONE[d.runtime.status].hex }} />
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: toneOf(d.runtime.status).hex }} />
               {d.id}
             </button>
           ))}

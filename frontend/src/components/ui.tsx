@@ -14,6 +14,9 @@ export const HEALTH_TONE: Record<Health, { text: string; bg: string; dot: string
   unknown: { text: 'text-gray-500', bg: 'bg-gray-50', dot: 'bg-gray-300', border: 'border-gray-200', hex: '#d1d5db' },
 }
 
+/** Tone for a health value; unknown values fall back to the neutral 'unknown' tone. */
+export const toneOf = (h: string) => HEALTH_TONE[h as Health] ?? HEALTH_TONE.unknown
+
 export const SEVERITY_TONE: Record<Severity, Health> = { info: 'unknown', warning: 'warning', critical: 'critical' }
 
 // ---------------------------------------------------------------- layout primitives
@@ -79,7 +82,7 @@ export function HealthBadge({ status, label }: { status: Health; label?: string 
   const tone = { ok: 'green', warning: 'orange', critical: 'red', offline: 'gray', unknown: 'gray' }[status] as 'green'
   return (
     <Badge tone={tone} title={HEALTH_MEANING[status]}>
-      <span className={clsx('h-1.5 w-1.5 rounded-full', HEALTH_TONE[status].dot)} />
+      <span className={clsx('h-1.5 w-1.5 rounded-full', toneOf(status).dot)} />
       {label ?? HEALTH_LABEL[status]}
     </Badge>
   )
@@ -99,7 +102,7 @@ export function SeverityIcon({ severity, className }: { severity: Severity | Hea
 }
 
 export function StatusDot({ status, className }: { status: Health; className?: string }) {
-  return <span className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', HEALTH_TONE[status].dot, className)} />
+  return <span className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', toneOf(status).dot, className)} />
 }
 
 export function SimTag() {
@@ -139,7 +142,16 @@ export function Button({ variant = 'secondary', size = 'md', icon, className, ch
   )
 }
 
-export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+/** Labelled form control. Use `group` when it wraps several controls (buttons, checkboxes). */
+export function Field({ label, hint, children, className, group }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string; group?: boolean }) {
+  if (group)
+    return (
+      <div role="group" aria-label={typeof label === 'string' ? label : undefined} className={clsx('block', className)}>
+        <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
+        {children}
+        {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
+      </div>
+    )
   return (
     <label className={clsx('block', className)}>
       <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
@@ -240,7 +252,7 @@ export function MoistureBar({ value, th, compact }: { value: number | null; th: 
         <div className="absolute inset-y-0 bg-brand-100" style={{ left: pct(th.moisture_low), width: pct(th.moisture_high - th.moisture_low) }} />
         <div className="absolute inset-y-0 bg-water-100" style={{ left: pct(th.moisture_high), right: 0 }} />
         {value !== null && (
-          <div className={clsx('absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm', HEALTH_TONE[status].dot)} style={{ left: pct(value) }} />
+          <div className={clsx('absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm', toneOf(status).dot)} style={{ left: pct(value) }} />
         )}
       </div>
       {!compact && (

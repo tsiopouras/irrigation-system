@@ -206,7 +206,7 @@ export default function Reports() {
     <div className="space-y-4">
       <PageHeader title="Reports" description="Water use, soil moisture trends, weather, alerts and equipment faults for a period. Summaries are written from the recorded (simulated) data. Export as PDF or CSV." />
       <Card bodyClass="flex flex-wrap items-end gap-3">
-        <Field label="Report period">
+        <Field group label="Report period">
           <Segmented
             value={kind}
             onChange={setKind}

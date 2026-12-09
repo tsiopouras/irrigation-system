@@ -108,10 +108,10 @@ function SimControls({ speeds }: { speeds: number[] }) {
         )}
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Speed (simulated seconds per real second)">
+        <Field group label="Speed (simulated seconds per real second)">
           <Segmented size="sm" value={String(sim.speed)} onChange={(v) => post('/api/admin/sim', { action: 'speed', speed: Number(v) }, `Speed ${v}×`)} options={speeds.map((s) => ({ value: String(s), label: s >= 3600 ? `${s / 3600}h/s` : s >= 60 ? `${s / 60}m/s` : `${s}×` }))} />
         </Field>
-        <Field label="Jump forward">
+        <Field group label="Jump forward">
           <div className="flex flex-wrap gap-1.5">
             {[
               [15, '+15 min'],
@@ -212,9 +212,9 @@ function SensorTesting() {
         </div>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Field label={`Set value (${d.unit ?? ''})`} hint={d.type === 'soil_moisture_sensor' || d.type === 'temperature_sensor' ? 'Soil moisture and soil temperature change the zone itself, so other sensors follow.' : 'Holds the reading at this value.'}>
+        <Field group label={`Set value (${d.unit ?? ''})`} hint={d.type === 'soil_moisture_sensor' || d.type === 'temperature_sensor' ? 'Soil moisture and soil temperature change the zone itself, so other sensors follow.' : 'Holds the reading at this value.'}>
           <div className="flex gap-2">
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={d.runtime.value?.toFixed(1)} />
+            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={d.runtime.value?.toFixed(1)} aria-label="Sensor value" />
             <Button onClick={() => value !== '' && post(`/api/admin/sensors/${id}`, { value: Number(value), hold }, `${id} value set`)} disabled={value === ''}>
               Apply
             </Button>
@@ -225,7 +225,7 @@ function SensorTesting() {
         </Field>
         <div className="space-y-2">
           {d.battery_powered && (
-            <Field label={`Battery: ${num(d.runtime.battery, 0)}%`}>
+            <Field group label={`Battery: ${num(d.runtime.battery, 0)}%`}>
               <div className="flex flex-wrap gap-1.5">
                 {[100, 50, 18, 6].map((b) => (
                   <Button key={b} size="sm" onClick={() => post(`/api/admin/sensors/${id}`, { battery: b }, `Battery ${b}%`)}>
@@ -235,7 +235,7 @@ function SensorTesting() {
               </div>
             </Field>
           )}
-          <Field label="Connection">
+          <Field group label="Connection">
             <div className="flex flex-wrap gap-1.5">
               {(['online', 'intermittent', 'offline'] as const).map((c) => (
                 <Button key={c} size="sm" onClick={() => post(`/api/admin/sensors/${id}`, { connection: c }, `${id} ${c}`)}>
@@ -246,7 +246,7 @@ function SensorTesting() {
           </Field>
         </div>
       </div>
-      <Field label="Simulate a failure" className="mt-3">
+      <Field group label="Simulate a failure" className="mt-3">
         <div className="flex flex-wrap gap-1.5">
           {SENSOR_FAULTS.map(([f, label]) => (
             <Button key={f} size="sm" variant="secondary" onClick={() => post('/api/admin/faults', { fault: f, device_id: id }, `${label}: ${id}`)} disabled={f === 'low_battery' && !d.battery_powered}>
@@ -280,7 +280,7 @@ function ValveTesting() {
         <div className="num pb-1.5 text-sm">{deviceReading(v)}</div>
         <ValveButtons valve={v} size="md" />
       </div>
-      <Field label="Simulate a failure" className="mt-3">
+      <Field group label="Simulate a failure" className="mt-3">
         <div className="flex flex-wrap gap-1.5">
           {VALVE_FAULTS.map(([f, label]) => (
             <Button key={f} size="sm" onClick={() => post('/api/admin/faults', { fault: f, device_id: id }, `${label}: ${id}`)}>
@@ -300,7 +300,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
   return (
     <Section title="Water system testing" subtitle="Pumps, pressure, pipes and the storage tank">
       <div className="space-y-3">
-        <Field label="Pipes and pressure">
+        <Field group label="Pipes and pressure">
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="danger" onClick={() => post('/api/admin/faults', { fault: 'leak' }, 'Leak simulated')}>
               Pipe leak (main line)
@@ -313,7 +313,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
             </Button>
           </div>
         </Field>
-        <Field label="Pumps">
+        <Field group label="Pumps">
           <div className="flex flex-wrap gap-1.5">
             {['P-01', 'P-02'].map((p) => (
               <span key={p} className="inline-flex gap-1.5">
@@ -331,7 +331,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
           </div>
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Blocked pipe in zone">
+          <Field group label="Blocked pipe in zone">
             <div className="flex gap-2">
               <Select value={zone} onChange={(e) => setZone(e.target.value)}>
                 {snap.zones.map((z) => (
@@ -343,7 +343,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
               <Button onClick={() => post('/api/admin/faults', { fault: 'pipe_blockage', zone_id: zone }, 'Blockage simulated')}>Block</Button>
             </div>
           </Field>
-          <Field label={`Tank level (now ${num(truth?.tank_pct ?? snap.overview.tank_level, 0)}%)`}>
+          <Field group label={`Tank level (now ${num(truth?.tank_pct ?? snap.overview.tank_level, 0)}%)`}>
             <div className="flex items-center gap-2">
               <input type="range" min={0} max={100} value={tank} onChange={(e) => setTank(Number(e.target.value))} className="flex-1 accent-brand-700" aria-label="Tank level" />
               <span className="num w-10 text-sm">{tank}%</span>

@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { RangeTabs, TimeChart, useHistory, type Range } from '../components/charts'
 import { ZoneButtons } from '../components/controls'
 import { AlertItem, EventFeed, RecommendationCard } from '../components/feed'
-import { Badge, Card, HEALTH_TONE, HealthBadge, MoistureBar, PageHeader, StatusDot } from '../components/ui'
+import { Badge, Card, toneOf, HealthBadge, MoistureBar, PageHeader, StatusDot } from '../components/ui'
 import { ago, fmtTime, HEALTH_LABEL, litres, num, until } from '../lib/format'
 import { useSnap } from '../lib/store'
 import type { Health, Zone } from '../lib/types'
@@ -50,7 +50,7 @@ export function ZoneCard({ zone }: { zone: Zone }) {
           {zone.runtime.run ? fmtTime(zone.runtime.run.ends_at) : zone.runtime.next_scheduled ? until(zone.runtime.next_scheduled, snap.sim.now) : 'none planned'}
         </span>
       </div>
-      {m.health !== 'ok' && <p className={clsx('mt-2 line-clamp-2 text-xs', HEALTH_TONE[m.health].text)}>{m.health_text}</p>}
+      {m.health !== 'ok' && <p className={clsx('mt-2 line-clamp-2 text-xs', toneOf(m.health).text)}>{m.health_text}</p>}
       <div className="mt-auto pt-3">
         <ZoneButtons zone={zone} compact />
       </div>
@@ -63,11 +63,11 @@ function HealthBanner() {
   const o = snap.overview
   const h: Health = o.health
   return (
-    <div className={clsx('flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border p-4', HEALTH_TONE[h].border, HEALTH_TONE[h].bg)}>
+    <div className={clsx('flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border p-4', toneOf(h).border, toneOf(h).bg)}>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <StatusDot status={h} className="h-3 w-3" />
-          <span className={clsx('text-base font-semibold', HEALTH_TONE[h].text)}>System {h === 'ok' ? 'healthy' : HEALTH_LABEL[h].toLowerCase()}</span>
+          <span className={clsx('text-base font-semibold', toneOf(h).text)}>System {h === 'ok' ? 'healthy' : HEALTH_LABEL[h].toLowerCase()}</span>
         </div>
         <p className="mt-1 text-sm text-gray-700">{o.health_text}</p>
         <p className="mt-1 text-xs text-gray-500">Last data received {ago(o.last_update, snap.sim.now)} · all values simulated</p>
@@ -78,7 +78,7 @@ function HealthBanner() {
             <span className="flex items-center gap-1.5 text-xs text-gray-500">
               <StatusDot status={k} /> {HEALTH_LABEL[k]}
             </span>
-            <span className={clsx('text-lg font-semibold', k !== 'ok' && o.devices[k] > 0 && HEALTH_TONE[k].text)}>{o.devices[k] ?? 0}</span>
+            <span className={clsx('text-lg font-semibold', k !== 'ok' && o.devices[k] > 0 && toneOf(k).text)}>{o.devices[k] ?? 0}</span>
           </Link>
         ))}
       </div>

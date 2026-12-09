@@ -3,7 +3,7 @@ import { Search, Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BatteryText, TYPE_ICON } from '../components/DeviceDrawer'
-import { Card, HEALTH_TONE, HealthBadge, Input, PageHeader, Select, SeverityIcon, StatusDot } from '../components/ui'
+import { Card, toneOf, HealthBadge, Input, PageHeader, Select, SeverityIcon, StatusDot } from '../components/ui'
 import { ago, deviceReading, fmtDate, HEALTH_LABEL, TYPE_LABEL } from '../lib/format'
 import { useSnap, useStore } from '../lib/store'
 import type { DeviceType, Health } from '../lib/types'
@@ -56,7 +56,7 @@ export default function Equipment() {
             <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
               <StatusDot status={h} /> {HEALTH_LABEL[h]}
             </div>
-            <div className={clsx('num mt-1 text-xl font-semibold', h !== 'ok' && counts[h] > 0 ? HEALTH_TONE[h].text : 'text-gray-900')}>{counts[h] ?? 0}</div>
+            <div className={clsx('num mt-1 text-xl font-semibold', h !== 'ok' && counts[h] > 0 ? toneOf(h).text : 'text-gray-900')}>{counts[h] ?? 0}</div>
           </button>
         ))}
       </div>

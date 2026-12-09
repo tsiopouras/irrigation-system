@@ -184,6 +184,7 @@ class FarmService:
                                 list(self.crops.values()))
         self._sync_runtime()
         self._compute_zone_metrics()
+        self._apply_statuses()  # so new/changed zones have a health value before the next tick
         self.version += 1
 
     # ================================================================== lifecycle
@@ -1069,6 +1070,9 @@ class FarmService:
                 pass
         self.log_event("maintenance", f"Maintenance recorded: {d.name}", f"{kind}. {note}".strip(),
                        zone_id=d.zone_id, device_id=device_id, data={"by": user})
+        reminder = self.alerts.open.get(f"maintenance:{device_id}")
+        if reminder is not None:  # recorded work is an explicit "done": close the reminder now
+            self.alerts.resolve(reminder.id, user, self.now, f"Maintenance recorded: {kind}", condition_active=False)
         self.after_command()
         return rec.model_dump()
 

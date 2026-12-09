@@ -539,7 +539,8 @@ def register_routes(app: FastAPI) -> None:
             data["area_ha"] = polygon_area_ha(body.polygon)
         else:
             data.pop("polygon")
-        updated = z.model_copy(update=data)
+        # re-validate so nested models (thresholds) stay models, not plain dicts
+        updated = Zone.model_validate({**z.model_dump(), **data})
         s.zones[zone_id] = updated
         eff = s.zone_thresholds(zone_id)
         if not eff["moisture_critical_low"] < eff["moisture_low"] < eff["moisture_target"] < eff["moisture_high"]:
@@ -633,7 +634,7 @@ def register_routes(app: FastAPI) -> None:
         if sc is None:
             raise HTTPException(404, "Schedule not found")
         _validate_schedule(s, body)
-        updated = sc.model_copy(update=body.model_dump())
+        updated = Schedule.model_validate({**sc.model_dump(), **body.model_dump()})
         s.schedules[schedule_id] = updated
         s.persist_config("schedule", updated)
         s.log_event("config_changed", f"Schedule updated: {updated.name}", f"Changed by {user.name}",
