@@ -642,6 +642,7 @@ const TR: Record<string, string> = {
   'Start over?': 'Από την αρχή;',
   'Your changes in this browser are deleted and the demo farm starts again from the beginning.': 'Οι αλλαγές σας σε αυτόν τον browser διαγράφονται και το αγρόκτημα επίδειξης ξεκινά από την αρχή.',
   'Sound': 'Ήχος',
+  'Open the live app': 'Άνοιγμα της ζωντανής εφαρμογής',
   'The farm engine could not start here.': 'Η μηχανή του αγροκτήματος δεν μπόρεσε να ξεκινήσει εδώ.',
   'This page is not allowed to download the engine it needs (Python for the browser). The live app has to be opened from its own address instead.': 'Αυτή η σελίδα δεν επιτρέπεται να κατεβάσει τη μηχανή που χρειάζεται (Python για τον browser). Η ζωντανή εφαρμογή πρέπει να ανοιχτεί από τη δική της διεύθυνση.',
   'Play a sound when a new critical alert appears': 'Ήχος όταν εμφανίζεται νέα κρίσιμη ειδοποίηση',

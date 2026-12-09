@@ -62,6 +62,9 @@ function Router({ children }: { children: ReactNode }) {
   return <BrowserRouter>{children}</BrowserRouter>
 }
 
+/** Where the live app is published (GitHub Pages). */
+const LIVE_APP_URL = 'https://tsiopouras.github.io/irrigation-app/'
+
 function StartScreen() {
   const stage = useStore((s) => s.engineStage)
   const error = useStore((s) => s.engineError)
@@ -71,7 +74,13 @@ function StartScreen() {
         <div className="max-w-md rounded-lg border border-red-200 bg-surface p-5 text-sm">
           <div className="font-semibold text-red-700">{t('The farm engine could not start here.')}</div>
           {error === 'BLOCKED' ? (
-            <p className="mt-2 text-gray-700">{t('This page is not allowed to download the engine it needs (Python for the browser). The live app has to be opened from its own address instead.')}</p>
+            <>
+              <p className="mt-2 text-gray-700">{t('This page is not allowed to download the engine it needs (Python for the browser). The live app has to be opened from its own address instead.')}</p>
+              <a href={LIVE_APP_URL} className="mt-3 inline-block rounded-md bg-accent px-3 py-2 font-medium text-white hover:bg-accent-strong">
+                {t('Open the live app')}
+              </a>
+              <p className="mt-1 text-xs text-gray-500">{LIVE_APP_URL}</p>
+            </>
           ) : (
             <>
               <p className="mt-2 text-gray-700">{t('It needs a recent browser with WebAssembly (Chrome, Edge, Firefox or Safari from the last two years). Reloading the page often helps.')}</p>

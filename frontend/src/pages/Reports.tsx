@@ -25,6 +25,16 @@ async function engineExport(id: string, name: string, fmt: 'csv' | 'pdf') {
       /* declined or refused: fall back to the clipboard */
     }
   }
+  if (!window.claude) {
+    // an ordinary website: a normal file download
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${name}.csv` })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+    return toast({ tone: 'success', title: 'CSV saved' })
+  }
   try {
     await navigator.clipboard.writeText(csv)
     toast({ tone: 'success', title: 'CSV copied to the clipboard' })
