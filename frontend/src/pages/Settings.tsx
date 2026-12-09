@@ -192,6 +192,21 @@ function MonitoringSettings() {
     runAction(() => api.put('/api/settings', body), { success: 'Monitoring settings saved' })
   }
   return (
+    <>
+    <Card title="Weather source" subtitle="Where weather, rain and evaporation (ET₀) come from" className="mb-4">
+      {snap.weather.available || snap.farm.geo_origin ? (
+        <div className="flex flex-wrap gap-2">
+          {(['auto', 'simulated'] as const).map((v) => (
+            <Button key={v} size="sm" variant={snap.settings.weather_source === v ? 'primary' : 'secondary'} disabled={!isAdmin} onClick={() => runAction(() => api.put('/api/settings', { weather_source: v }), { success: v === 'auto' ? 'Real forecast switched on' : 'Simulated weather switched on' })}>
+              {_t(v === 'auto' ? 'Real forecast (Open-Meteo)' : 'Simulated weather')}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-600">{_t('This farm has no map location, so its weather is simulated. Set the farm up on the map (Farm setup) to use the real forecast.')}</p>
+      )}
+      <p className="mt-2 text-xs text-gray-500">{_t('The real forecast comes from Open-Meteo (open-meteo.com), free for non-commercial use; commercial use needs their paid plan.')}</p>
+    </Card>
     <Card title="Monitoring rules" subtitle="Thresholds used by the rule-based monitoring engine">
       {_tx(!isAdmin && <ReadOnlyNote role="administrator" />)}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -207,6 +222,7 @@ function MonitoringSettings() {
         </Button>
       ))}
     </Card>
+    </>
   )
 }
 

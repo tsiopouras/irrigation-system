@@ -76,6 +76,13 @@ class BrowserRuntime:
         advance_realtime(s, min(max(real_seconds, 0.0), 5.0))
         return json.dumps(s.snapshot())
 
+    def weather_due(self, farm: str = "") -> str:
+        """The forecast address the page should fetch for this farm now ('' when not due)."""
+        return self._farm(farm).weather_due() or ""
+
+    def weather_loaded(self, farm: str, text: str, error: str = "") -> None:
+        self._farm(farm).weather_loaded(text or None, error)
+
     def snapshot(self, farm: str = "") -> str:
         return json.dumps(self._farm(farm).snapshot())
 

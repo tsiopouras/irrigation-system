@@ -234,7 +234,7 @@ export default function Overview() {
             </Card>
           ))}
 
-          <Card title="Weather" subtitle={`${w.current.condition ?? ''} · simulated weather station`} actions={<Link to="/weather" className="text-xs font-medium text-water-700 hover:underline">{_t('Forecast →')}</Link>} bodyClass="grid grid-cols-2 gap-x-3 px-4 py-2">
+          <Card title="Weather" subtitle={`${w.current.condition ?? ''} · ${w.source === 'open-meteo' ? 'real forecast (Open-Meteo)' : 'simulated weather station'}`} actions={<Link to="/weather" className="text-xs font-medium text-water-700 hover:underline">{_t('Forecast →')}</Link>} bodyClass="grid grid-cols-2 gap-x-3 px-4 py-2">
             <Metric icon={<Thermometer className="h-4 w-4" />} label="Air temperature" value={`${num(o.air_temperature, 1)} °C`} />
             <Metric icon={<Droplets className="h-4 w-4" />} label="Humidity" value={`${num(o.air_humidity, 0)}%`} />
             <Metric icon={<Wind className="h-4 w-4" />} label="Wind" value={`${num(w.current.wind_speed as number, 0)} km/h`} />

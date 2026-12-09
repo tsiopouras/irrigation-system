@@ -343,3 +343,214 @@ class ExternalWeatherStationProvider(WeatherProvider):
 
     def forecast_daily(self, now: float, days: int = 7) -> list[dict[str, Any]]:
         raise NotImplementedError("External weather integration is not configured in this demo")
+
+
+# ---------------------------------------------------------------------- real forecast
+# WMO weather interpretation codes (as used by Open-Meteo) -> the conditions shown in the app
+WMO = {0: "Sunny", 1: "Mostly sunny", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog",
+       51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+       61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
+       71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers",
+       82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Thunderstorm",
+       96: "Thunderstorm with hail", 99: "Thunderstorm with hail"}
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+HOURLY_FIELDS = ("temperature_2m", "relative_humidity_2m", "precipitation", "precipitation_probability",
+                 "wind_speed_10m", "shortwave_radiation", "et0_fao_evapotranspiration", "weather_code")
+
+
+class OpenMeteoWeatherProvider(SimulatedWeatherProvider):
+    """Real weather from the Open-Meteo forecast API for farms with a map location.
+
+    Holds the hourly series (yesterday plus 8 days) and answers every weather question from it:
+    current conditions, hourly and daily forecast, rain expected and ET0. Without data (no
+    location, no network, or the simulated source chosen) it behaves exactly like the simulator.
+    The administrator's weather test presets switch to the simulator for testing; the "normal"
+    preset switches back to the real forecast.
+    """
+
+    def __init__(self, seed: int = 7, timezone: str = "UTC"):
+        super().__init__(seed=seed, timezone=timezone)
+        self.series: dict[str, list[float]] = {}
+        self.fetched_at: Optional[float] = None
+        self.last_attempt: float = 0.0
+        self.last_error: str = ""
+        self.testing = False  # an admin test preset is active: use the simulator
+
+    # ------------------------------------------------------------------ state
+    @property
+    def real(self) -> bool:
+        return bool(self.series) and not self.testing
+
+    @property
+    def name(self) -> str:  # type: ignore[override]
+        return "Open-Meteo forecast" if self.real else "Simulated weather (WS-01)"
+
+    @property
+    def mode(self) -> str:  # type: ignore[override]
+        return "forecast" if self.real else "simulation"
+
+    def to_dict(self) -> dict[str, Any]:
+        d = super().to_dict()
+        d.update(series=self.series, fetched_at=self.fetched_at, testing=self.testing, last_error=self.last_error)
+        return d
+
+    def load_dict(self, data: dict[str, Any]) -> None:
+        super().load_dict(data)
+        self.series = data.get("series") or {}
+        self.fetched_at = data.get("fetched_at")
+        self.testing = data.get("testing", False)
+        self.last_error = data.get("last_error", "")
+
+    def forget(self) -> None:
+        self.series = {}
+        self.fetched_at = None
+
+    # ------------------------------------------------------------------ fetching
+    @staticmethod
+    def url_for(lat: float, lng: float) -> str:
+        return (f"{OPEN_METEO_URL}?latitude={lat:.4f}&longitude={lng:.4f}&hourly={','.join(HOURLY_FIELDS)}"
+                "&past_days=1&forecast_days=8&timezone=UTC&timeformat=unixtime&wind_speed_unit=kmh")
+
+    def load_open_meteo(self, payload: dict[str, Any], fetched_at: float) -> None:
+        h = payload.get("hourly") or {}
+        if not h.get("time"):
+            raise ValueError("The forecast has no hourly data")
+        series = {"time": [float(t) for t in h["time"]]}
+        for f in HOURLY_FIELDS:
+            series[f] = [float(v) if v is not None else None for v in h.get(f, [])]  # type: ignore[misc]
+        self.series = series
+        self.fetched_at = fetched_at
+        self.last_error = ""
+
+    # ------------------------------------------------------------------ lookups
+    def _index(self, ts: float) -> Optional[int]:
+        times = self.series.get("time") or []
+        if not times or ts < times[0] or ts >= times[-1] + HOUR:
+            return None
+        i = int((ts - times[0]) // HOUR)
+        return min(max(i, 0), len(times) - 1)
+
+    def _val(self, field: str, i: int, default: float = 0.0) -> float:
+        v = (self.series.get(field) or [None] * (i + 1))[i]
+        return default if v is None else v
+
+    def _interp(self, field: str, ts: float) -> Optional[float]:
+        i = self._index(ts)
+        if i is None:
+            return None
+        times = self.series["time"]
+        a = self._val(field, i)
+        if i + 1 < len(times):
+            frac = (ts - times[i]) / HOUR
+            return a + (self._val(field, i + 1) - a) * frac
+        return a
+
+    def _model(self, ts: float, noise: bool) -> dict[str, Any]:
+        i = self._index(ts) if self.real else None
+        if i is None:
+            return super()._model(ts, noise)
+        temp = self._interp("temperature_2m", ts) or 0.0
+        hum = self._interp("relative_humidity_2m", ts) or 0.0
+        wind = self._interp("wind_speed_10m", ts) or 0.0
+        temp = self.overrides.get("temperature", temp)
+        hum = self.overrides.get("humidity", hum)
+        wind = self.overrides.get("wind_speed", wind)
+        rain = self._val("precipitation", i)  # mm in that hour = mm/h
+        code = int(self._val("weather_code", i))
+        cond = WMO.get(code, "Partly cloudy")
+        solar = self._val("shortwave_radiation", i)
+        if solar <= 0 and cond in ("Sunny", "Mostly sunny"):
+            cond = "Clear night"
+        elif solar <= 0 and cond in ("Partly cloudy", "Overcast"):
+            cond = "Cloudy night"
+        return {"temperature": round(temp, 1), "humidity": round(max(0.0, min(100.0, hum)), 1),
+                "wind_speed": round(wind, 1), "rain_rate": round(rain, 2), "solar": round(solar),
+                "condition": cond}
+
+    def rain_rate_at(self, ts: float) -> float:
+        i = self._index(ts) if self.real else None
+        return super().rain_rate_at(ts) if i is None else self._val("precipitation", i)
+
+    def et0_mm_per_hour(self, w: dict[str, Any]) -> float:
+        i = self._index(self._now) if (self.real and getattr(self, "_now", None)) else None
+        if i is None:
+            return super().et0_mm_per_hour(w)
+        return max(0.0, self._val("et0_fao_evapotranspiration", i))
+
+    def update(self, now: float, dt: float) -> list[dict[str, Any]]:
+        self._now = now
+        return super().update(now, dt)
+
+    def forecast_hourly(self, now: float, hours: int = 48) -> list[dict[str, Any]]:
+        if not self.real or self._index(now) is None:
+            return super().forecast_hourly(now, hours)
+        out = []
+        base = now - (now % HOUR) + HOUR
+        for k in range(hours):
+            ts = base + k * HOUR
+            i = self._index(ts)
+            if i is None:
+                break
+            m = self._model(ts, noise=False)
+            out.append({"ts": ts, "temperature": m["temperature"], "humidity": m["humidity"],
+                        "wind_speed": m["wind_speed"], "rain_probability": round(self._val("precipitation_probability", i)),
+                        "rain_mm": round(self._val("precipitation", i), 1), "condition": m["condition"]})
+        return out
+
+    def forecast_daily(self, now: float, days: int = 7) -> list[dict[str, Any]]:
+        if not self.real or self._index(now) is None:
+            return super().forecast_daily(now, days)
+        day0 = datetime.fromtimestamp(now, self.tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        out = []
+        for d in range(days):
+            ts0 = day0 + d * DAY
+            idx = [self._index(ts0 + h * HOUR) for h in range(24)]
+            idx = [i for i in idx if i is not None]
+            if len(idx) < 12:
+                break
+            temps = [self._val("temperature_2m", i) for i in idx]
+            hums = [self._val("relative_humidity_2m", i) for i in idx]
+            winds = [self._val("wind_speed_10m", i) for i in idx]
+            mm = sum(self._val("precipitation", i) for i in idx)
+            prob = max(self._val("precipitation_probability", i) for i in idx)
+            codes = [int(self._val("weather_code", i)) for i in idx if 7 <= datetime.fromtimestamp(
+                self.series["time"][i], self.tz).hour <= 19] or [0]
+            code = max(codes, key=lambda c: (c >= 51, c))  # the most significant daytime weather
+            out.append({"date": datetime.fromtimestamp(ts0, self.tz).strftime("%Y-%m-%d"), "ts": ts0,
+                        "temp_min": round(min(temps), 1), "temp_max": round(max(temps), 1),
+                        "humidity": round(sum(hums) / len(hums)), "wind_max": round(max(winds), 1),
+                        "rain_probability": round(prob), "rain_mm": round(mm, 1),
+                        "condition": WMO.get(code, "Partly cloudy"),
+                        "et0_mm": round(sum(self._val("et0_fao_evapotranspiration", i) for i in idx), 1)})
+        return out
+
+    def rain_expected(self, now: float, hours: float) -> dict[str, float]:
+        if not self.real or self._index(now) is None:
+            return super().rain_expected(now, hours)
+        mm, prob, first = 0.0, 0.0, None
+        t = now
+        while t < now + hours * HOUR:
+            i = self._index(t)
+            if i is None:
+                break
+            r = self._val("precipitation", i)
+            frac = min(HOUR, now + hours * HOUR - t) / HOUR
+            if r > 0.05:
+                mm += r * frac
+                if first is None:
+                    first = t
+            prob = max(prob, self._val("precipitation_probability", i))
+            t += HOUR
+        return {"mm": round(mm, 1), "probability": prob, "starts_at": first or 0.0}
+
+    # ------------------------------------------------------------------ admin presets
+    def apply_preset(self, preset: str, now: float) -> str:
+        if preset == "normal" and self.series:
+            self.testing = False
+            self.overrides = {}
+            return "Back to the real forecast (Open-Meteo)"
+        if self.series and preset != "stop_rain":
+            self.testing = True
+        if self.series and preset == "stop_rain" and not self.testing:
+            return "Real weather: rain cannot be stopped (test presets switch to simulated weather)"
+        return super().apply_preset(preset, now)

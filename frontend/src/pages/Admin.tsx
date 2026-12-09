@@ -376,7 +376,7 @@ function WeatherTesting({ presets }: { presets: string[] }) {
     if (Object.keys(body).length) post('/api/admin/weather', body, 'Weather changed')
   }
   return (
-    <Section title="Weather testing" subtitle={`Current test weather: ${PRESET_LABEL[snap.weather.preset] ?? snap.weather.preset}`}>
+    <Section title="Weather testing" subtitle={snap.weather.source === 'open-meteo' ? 'Real weather is in use. A test below switches to simulated weather; "Normal" returns to the real forecast.' : `Current test weather: ${PRESET_LABEL[snap.weather.preset] ?? snap.weather.preset}`}>
       <div className="flex flex-wrap gap-1.5">
         {presets.map((p) => (
           <Button key={p} size="sm" variant={snap.weather.preset === p ? 'primary' : 'secondary'} onClick={() => post('/api/admin/weather', { preset: p }, PRESET_LABEL[p] ?? p)}>

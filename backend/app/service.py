@@ -53,7 +53,7 @@ from .providers.messages import (
     normalize_message,
 )
 from .providers.simulation import DEFAULT_REPORT_INTERVAL, REPORT_INTERVAL, SimulationProvider
-from .providers.weather import SimulatedWeatherProvider
+from .providers.weather import OpenMeteoWeatherProvider
 
 HOUR = 3600.0
 DAY = 86400.0
@@ -73,7 +73,7 @@ class FarmService:
         self.backfilling = False
         self._load_config(real_now or time.time())
         self.tz = ZoneInfo(self.farm.timezone)
-        self.weather = SimulatedWeatherProvider(seed=7, timezone=self.farm.timezone)
+        self.weather = OpenMeteoWeatherProvider(seed=7, timezone=self.farm.timezone)
         self.provider = SimulationProvider(self.weather, seed=42)
         self.provider.configure(list(self.zones.values()), list(self.devices.values()),
                                 list(self.crops.values()))
@@ -136,6 +136,49 @@ class FarmService:
         cands = [d for d in self.devices.values() if d.type == "pressure_sensor"]
         cands.sort(key=lambda d: (self.circuit_of(d) != main, d.zone_id is not None, d.id))
         return cands[0].id if cands else None
+
+    # ================================================================== real weather
+    def weather_location(self) -> Optional[tuple[float, float]]:
+        """Where to ask for the forecast: the farm's centre, if the farm is on the map."""
+        origin = self.farm.geo_origin
+        if not origin or self.settings.weather_source == "simulated":
+            return None
+        from .farmsetup import to_geo
+        return to_geo(self.farm.width_m / 2, self.farm.height_m / 2, origin)
+
+    def weather_due(self, real_now: Optional[float] = None) -> Optional[str]:
+        """The forecast address when a refresh is due (every 30 min; 5 min after a failure)."""
+        loc = self.weather_location()
+        if loc is None:
+            if self.weather.series:
+                self.weather.forget()
+            return None
+        real_now = real_now or time.time()
+        wait = 1800 if self.weather.fetched_at and not self.weather.last_error else 300
+        if real_now - self.weather.last_attempt < wait:
+            return None
+        self.weather.last_attempt = real_now
+        return self.weather.url_for(*loc)
+
+    def weather_loaded(self, payload: Any = None, error: str = "") -> None:
+        if error or payload is None:
+            self.weather.last_error = error or "No answer from the forecast service"
+            return
+        try:
+            data = json.loads(payload) if isinstance(payload, (str, bytes)) else payload
+            first = not self.weather.series
+            self.weather.load_open_meteo(data, time.time())
+            if first:
+                self.log_event("weather_changed", "Real weather forecast connected",
+                               "Open-Meteo forecast for the farm's location is now used for weather, "
+                               "rain skipping and recommendations.")
+        except (ValueError, KeyError, TypeError) as exc:
+            self.weather.last_error = f"Unreadable forecast: {exc}"
+        self.weather.update(self.now, 0)
+        for d in self.devices.values():  # simulated weather stations report the new weather right away
+            if d.type == "weather_station" and d.id in self.provider.dev_state:
+                self.provider.dev_state[d.id]["last_report"] = 0.0
+        self.version += 1
 
     def is_simulated(self, device_id: str) -> bool:
         d = self.devices.get(device_id)
@@ -1071,6 +1114,11 @@ class FarmService:
                 "daily": self.weather.forecast_daily(now, 7),
                 "rain_next_24h": rain24,
                 "preset": self.weather.preset,
+                "source": "open-meteo" if self.weather.real else "simulated",
+                "testing": self.weather.testing,
+                "fetched_at": self.weather.fetched_at,
+                "error": self.weather.last_error,
+                "available": self.weather_location() is not None,
             },
             "overview": self._overview(open_alerts),
             "events": list(self.events_recent)[:30],

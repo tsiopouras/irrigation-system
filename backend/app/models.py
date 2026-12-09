@@ -221,6 +221,7 @@ class ChannelConfig(BaseModel):
 
 class Settings(BaseModel):
     offline_after_min: int = 5
+    weather_source: Literal["auto", "simulated"] = "auto"  # auto: real forecast for farms with a location
     low_battery_warning: float = 20
     low_battery_critical: float = 8
     leak_threshold_lpm: float = 15

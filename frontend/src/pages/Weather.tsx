@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { RangeTabs, TimeChart, useHistory, type Range } from '../components/charts'
 import { RecommendationCard } from '../components/feed'
 import { Badge, Card, Empty, PageHeader, SimTag, Stat } from '../components/ui'
-import { fmtDay, fmtTime, num, until } from '../lib/format'
+import { fmtDay, fmtTime, num, until, ago } from '../lib/format'
 import { useSnap } from '../lib/store'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
@@ -23,15 +23,19 @@ export default function Weather() {
     <div className="space-y-4">
       <PageHeader
         title="Weather"
-        description="Conditions measured by the farm weather station, plus the forecast used for irrigation recommendations."
+        description={w.source === 'open-meteo' ? 'Real weather for the farm\'s location (Open-Meteo forecast), used for irrigation decisions, rain skipping and recommendations.' : 'Conditions measured by the farm weather station, plus the forecast used for irrigation recommendations.'}
         actions={
           <>
-            <SimTag />
+            {w.source === 'open-meteo' ? <Badge tone="green">{_t('Real forecast · updated {a}', { a: _v(w.fetched_at ? ago(w.fetched_at, Date.now() / 1000) : '—') })}</Badge> : <SimTag />}
             {_tx(w.preset !== 'normal' && <Badge tone="orange">{_t('Test weather: {a}', { a: _v(w.preset.replace(/_/g, ' ')) })}</Badge>)}
           </>
         }
       />
-      {_tx(!online && <div className="rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm text-gray-700">{_t('The weather station is offline. Values below are the last ones received.')}</div>)}
+      {_tx(!online && w.source !== 'open-meteo' && <div className="rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm text-gray-700">{_t('The weather station is offline. Values below are the last ones received.')}</div>)}
+      {w.available && w.source !== 'open-meteo' && !w.testing && (
+        <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">{_t(w.error ? 'The real forecast could not be loaded ({a}); simulated weather is shown until it can. It is retried every 5 minutes.' : 'Loading the real forecast for the farm…', { a: w.error })}</div>
+      )}
+      {w.testing && <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">{_t('An administrator weather test is active, so simulated weather is shown. "Normal" in Administration → Weather testing returns to the real forecast.')}</div>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Air temperature" value={num(c.temperature as number, 1)} unit="°C" icon={<Thermometer className="h-4 w-4" />} hint={String(c.condition ?? '')} />

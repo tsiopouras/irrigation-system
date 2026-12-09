@@ -13,6 +13,8 @@ type In =
   | { t: 'reset' }
 
 interface PyRuntime {
+  weather_due(farm: string): string
+  weather_loaded(farm: string, text: string, error: string): void
   request(method: string, url: string, body: string, user: string, farm: string): Promise<string>
   tick(seconds: number, farm: string): string
   snapshot(farm: string): string
@@ -194,6 +196,24 @@ rt = BrowserRuntime('${DB_PATH}', backfill_days=${restored ? 'None' : HISTORY_DA
     }).catch((e) => post({ t: 'warn', message: String(e) }))
   }, 1000)
   setInterval(() => void save(), 15000)
+  // real weather for farms on the map: Python says when a refresh is due and where from
+  const weather = async () => {
+    const farm = activeFarm
+    const url = await serial(() => rt.weather_due(farm))
+    if (!url) return
+    let text = ''
+    let error = ''
+    try {
+      const r = await fetch(url)
+      if (r.ok) text = await r.text()
+      else error = `HTTP ${r.status}`
+    } catch (e) {
+      error = `Forecast not reachable: ${e instanceof Error ? e.message : String(e)}`
+    }
+    await serial(() => rt.weather_loaded(farm, text, error))
+  }
+  setInterval(() => void weather().catch(() => undefined), 20000)
+  void weather().catch(() => undefined)
 }
 
 self.onmessage = async (ev: MessageEvent<In>) => {

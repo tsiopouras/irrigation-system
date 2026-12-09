@@ -98,11 +98,27 @@ def advance_realtime(service: FarmService, elapsed: float) -> None:
     service.advance(gap if gap > 1 else service.speed * elapsed)
 
 
+def _fetch_text(url: str, timeout: float = 20) -> str:
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "smart-irrigation/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - fixed https address
+        return r.read().decode()
+
+
+async def refresh_weather(service: FarmService, url: str) -> None:
+    try:
+        text = await asyncio.to_thread(_fetch_text, url)
+        service.weather_loaded(text)
+    except Exception as exc:  # noqa: BLE001 - network problems are reported, never fatal
+        service.weather_loaded(error=f"Forecast not reachable: {exc}")
+
+
 async def tick_loop(app: FastAPI) -> None:
     registry: FarmRegistry = app.state.registry
     hub: Hub = app.state.hub
     last = time.monotonic()
     last_save = last
+    weather_tasks: set[asyncio.Task] = set()
     while True:
         await asyncio.sleep(config.TICK_SECONDS)
         now = time.monotonic()
@@ -110,6 +126,11 @@ async def tick_loop(app: FastAPI) -> None:
         last = now
         for fid, service in list(registry.services.items()):  # every farm keeps running
             try:
+                url = service.weather_due()
+                if url:
+                    t = asyncio.create_task(refresh_weather(service, url))
+                    weather_tasks.add(t)
+                    t.add_done_callback(weather_tasks.discard)
                 advance_realtime(service, elapsed)
                 if fid in hub.clients.values():
                     await hub.send_farm(fid, service.snapshot())
@@ -1351,6 +1372,10 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(400, "Battery thresholds must satisfy 0 < critical < warning ≤ 100")
         s.settings = new
         s.save_settings()
+        if "weather_source" in body:  # fetch (or drop) the real forecast now
+            s.weather.last_attempt = 0.0
+            if new.weather_source == "simulated":
+                s.weather.forget()
         s.log_event("config_changed", "Settings updated", f"By {user.name}")
         s.audit(user.name, "settings.update", "settings", True, json.dumps(body)[:500])
         s.version += 1

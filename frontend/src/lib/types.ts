@@ -282,6 +282,7 @@ export interface Settings {
   consumption_alert_factor: number
   alert_resolve_delay_min: number
   maintenance_notice_days: number
+  weather_source: 'auto' | 'simulated'
   notification_channels: Record<string, { enabled: boolean; min_severity: Severity; target: string }>
 }
 
@@ -327,6 +328,11 @@ export interface Snapshot {
     daily: DailyForecast[]
     rain_next_24h: { mm: number; probability: number; starts_at: number }
     preset: string
+    source: 'open-meteo' | 'simulated'
+    testing: boolean
+    fetched_at: number | null
+    error: string
+    available: boolean
   }
   overview: {
     health: Health
