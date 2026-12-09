@@ -412,10 +412,13 @@ def test_editing_zone_and_schedule_keeps_them_usable(normal_api: Api):
 
 
 def test_recording_maintenance_closes_the_reminder(normal_api: Api):
+    def fm03_reminder():
+        return [a for a in normal_api.open_alerts() if a["rule"] == "maintenance_due" and "FM-03" in a["device_ids"]]
+
     normal_api.s.set_last_maintenance("FM-03", normal_api.s.now - 176 * 86400)
     normal_api.advance(2)
-    assert "maintenance_due" in normal_api.rules()
+    assert fm03_reminder()
     normal_api.post("/api/devices/FM-03/maintenance", {"kind": "Meter recalibrated"})
-    assert "maintenance_due" not in normal_api.rules()
+    assert not fm03_reminder()
     normal_api.advance(10)
-    assert "maintenance_due" not in normal_api.rules()
+    assert not fm03_reminder()
