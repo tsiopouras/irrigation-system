@@ -120,6 +120,13 @@ async function save() {
 
 async function start() {
   progress('Downloading the farm engine…')
+  // Some hosts (for example the claude.ai artifact viewer) allow the loader script but block the
+  // downloads it makes, and Pyodide then waits forever. Check first and fail with a clear reason.
+  try {
+    await fetch(PYODIDE + 'pyodide-lock.json', { method: 'HEAD' })
+  } catch {
+    throw new Error('BLOCKED')
+  }
   const { loadPyodide } = (await import(/* @vite-ignore */ PYODIDE + 'pyodide.mjs')) as { loadPyodide: (o: { indexURL: string }) => Promise<Pyodide> }
   const [pyodide, files] = await Promise.all([loadPyodide({ indexURL: PYODIDE }), sourceFiles()])
   py = pyodide
