@@ -1769,6 +1769,16 @@ const TR: Record<string, string> = {
   'Copy': 'Αντιγραφή',
   'Zoom in': 'Μεγέθυνση',
   'Zoom out': 'Σμίκρυνση',
+  'Sign out': 'Αποσύνδεση',
+  'Sign in': 'Σύνδεση',
+  'Signing in…': 'Σύνδεση…',
+  'Password': 'Κωδικός',
+  'Enter the password of this farm server.': 'Εισαγάγετε τον κωδικό αυτού του διακομιστή αγροκτήματος.',
+  'Wrong password': 'Λάθος κωδικός',
+  'Too many wrong passwords. Wait ten minutes and try again.': 'Πάρα πολλοί λάθος κωδικοί. Περιμένετε δέκα λεπτά και δοκιμάστε ξανά.',
+  'Sign in required': 'Απαιτείται σύνδεση',
+  'Switch user to work with that role.': 'Αλλάξτε χρήστη για να εργαστείτε με αυτόν τον ρόλο.',
+  'The clock runs at real time (1×) while the farm has real devices.': 'Το ρολόι τρέχει σε πραγματικό χρόνο (1×) όσο το αγρόκτημα έχει πραγματικές συσκευές.',
 }
 
 export const EL: Record<string, string> = TR

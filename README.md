@@ -1,8 +1,11 @@
-# Smart Irrigation: demo platform
+# Smart Irrigation
 
-A working prototype of a smart irrigation and farm-monitoring platform. It runs a fictional farm, **Green Valley Demo Farm**, with 7 irrigation zones and 50 devices. You can monitor every device, watch alerts appear, control valves and zones, inspect the farm map, run schedules and generate reports.
+A smart irrigation and farm-monitoring platform. Monitor every device, get alerts, control valves and zones, run schedules and generate reports.
 
-**All devices are simulated.** No real hardware is connected. Every simulated value is labelled as such in the interface. The simulator sits behind the same provider interface that real hardware will use later, so the rest of the platform does not change when equipment is connected.
+It starts with a fictional demo farm, **Green Valley Demo Farm** (7 zones, 50 simulated devices). From **Farm setup** you draw your own farm on a satellite map, mark its irrigation zones and place your equipment. Each device is either **simulated** (for testing, works immediately) or **real** (reports through the device API, see [Connecting real devices](#connecting-real-devices)). Every simulated value is labelled as such in the interface.
+
+- **Try it in the browser:** <https://tsiopouras.github.io/irrigation-app/> (everything runs in your browser; real devices cannot connect there).
+- **Run it for a real farm:** put the server online, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Quick start
 
@@ -48,7 +51,43 @@ cd backend
 .venv/bin/python -m pytest -q
 ```
 
-The 64 tests drive the simulation clock directly. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
+The 83 tests drive the simulation clock directly. `tests/test_setup.py` covers farm setup, map placement, real devices, queued commands, the device key and sign-in. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
+
+## Setting up your own farm
+
+**Farm setup** (administrators) walks through six steps:
+
+1. **Farm:** name and time zone.
+2. **Location:** search for a village or address (OpenStreetMap Nominatim), paste coordinates, or use your location.
+3. **Boundary:** click the corners of your land on the satellite or street map.
+4. **Zones:** draw each irrigation zone and pick its crop, field or greenhouse, and soil.
+5. **Equipment:** pick a device type and click where it is installed; drag to adjust. Choose *simulated* or *real device* for each. **Add demo devices for testing** places a starter set: valves and sensors in every zone, plus a pump, tank, main flow meter, pressure sensor, gateway and weather station in a free spot.
+6. **Review:** warnings for gaps (a zone without a valve or moisture sensor, no main flow meter), then **Create farm**.
+
+The new farm replaces the current one, including its history. Users, crop profiles, settings and the device key are kept. **Administration → Restore demo farm** brings the demo back. The draft is saved in the browser until the farm is created.
+
+After setup, the **Map** page shows the farm on satellite or street tiles. **Add device** places more equipment, simulated or real. **Move devices** drags them; a device's zone follows where you drop it. A device's panel switches it between simulated and real, or removes it.
+
+Zones, schedules, alerts, the simulator, fault tests and scenarios all work on any layout. Tests that need equipment the farm does not have explain what to add. A farm with real devices runs on real time: the speed control stays at 1×.
+
+## Connecting real devices
+
+Any device that can send HTTPS requests can report: ESP32/Arduino, Raspberry Pi, a PLC gateway, or a LoRaWAN network server through its webhook. **Settings → Connect devices** shows the farm's device key, the address and ready-made curl, Python and ESP32 (Arduino) examples filled in with your device ids.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /api/device-api/messages` | Readings from one or more devices. The answer lists commands waiting for them. |
+| `GET /api/device-api/commands?device_id=V-01` | Commands waiting for these devices (marks them delivered). |
+| `POST /api/device-api/commands/{id}/ack` | Confirm a command: `{"ok": true, "position": "open"}`. |
+| `GET /api/device-api/devices` | The real devices registered on the map. |
+
+Every request carries the key: `X-Device-Key: dk_…` (or `Authorization: Bearer dk_…`). A message looks like `{"device_id": "SM-01", "readings": {"soil_moisture": 31.5}, "battery": 82}`. The ids are the ones shown on the map.
+
+- Only devices marked as real are accepted; simulated and unknown ids are refused with a reason.
+- Readings go through the same validation, deduplication, monitoring rules and alerts as simulated data.
+- Valve commands from the app are queued for the device. Until it confirms, the valve shows "waiting for the device to confirm". A command not confirmed within 3 minutes raises a "valve not responding" alert.
+- A device that stops reporting goes offline after the monitoring setting (or 2.5× its reporting interval, 5 minutes by default for real devices).
+- **Settings → Connect devices → New key** replaces the key; devices with the old key are refused.
 
 ## Language, theme and phones
 
@@ -63,7 +102,7 @@ Both choices are saved in the browser.
 ### Opening it on a tablet or phone
 
 - **Quick look:** open the read-only preview link in the tablet's browser or the Claude app.
-- **The full app on your network:** start the server on your computer with `python -m app --host 0.0.0.0`, then open `http://<your computer's IP address>:8000` on the tablet (same Wi-Fi). Allow port 8000 through the computer's firewall if it does not load. This is for a trusted network only: the demo has no passwords.
+- **The full app on your network:** start the server on your computer with `python -m app --host 0.0.0.0`, then open `http://<your computer's IP address>:8000` on the tablet (same Wi-Fi). Allow port 8000 through the computer's firewall if it does not load. Set `IRRIGATION_PASSWORD` unless the network is trusted.
 
 ## Self-contained live build (runs entirely in the browser)
 
@@ -71,7 +110,8 @@ Both choices are saved in the browser.
 
 - Python and the packages fastapi, pydantic and tzdata load from the official Pyodide CDN (`cdn.jsdelivr.net/pyodide/v314.0.8/full/`, about 15 MB, cached by the browser). The page itself ships only the web interface and `py/app.json` (the backend source).
 - Report CSV files are offered as a download; PDF files need the server version (reportlab is not available in Pyodide).
-- Real devices, satellite maps and address search need the server version: a page in the browser cannot accept connections from devices.
+- Farm setup, satellite maps and address search work here too. Real devices need the server version: a page in a browser cannot accept connections from devices.
+- The published copy is at <https://tsiopouras.github.io/irrigation-app/> (repository `tsiopouras/irrigation-app`, which holds only the built files). To update it, run the live build and copy `frontend/dist-live/` into that repository.
 
 ## A five-minute tour
 
@@ -97,9 +137,11 @@ The simulation clock runs at 60× by default (1 real second = 1 simulated minute
 | Weather station | 1 |
 | Gateway | 1 |
 
-## Roles
+## Sign-in and roles
 
-The demo has no passwords. Pick a user from the menu. The API checks the role on every request (header `X-User-Id`).
+Set `IRRIGATION_PASSWORD` and the server asks for that password before showing anything (a signed, HttpOnly cookie that lasts 30 days, `IRRIGATION_SESSION_DAYS`). Wrong passwords are slowed down after 8 attempts. Devices never use the password; they use the device key. Without the variable, the server is open to anyone who can reach it.
+
+After signing in, pick a user from the menu. The API checks the role on every request (header `X-User-Id`). These users share the one password, so roles help avoid mistakes; they are not separate accounts.
 
 | Role | Can |
 | --- | --- |
@@ -117,7 +159,7 @@ Everything is stored in SQLite at `backend/data/irrigation.db`. Override the loc
 - **Delete history** (Administration, danger zone) removes readings, usage, events, alerts and reports. Configuration is kept.
 - **Start completely fresh:** stop the server and delete `backend/data/`.
 
-Other settings, as environment variables: `IRRIGATION_BACKFILL_DAYS` (default 30), `IRRIGATION_SPEED` (default 60), `IRRIGATION_TICK_SECONDS` (default 1), `IRRIGATION_FRONTEND_DIST`.
+Other settings, as environment variables: `IRRIGATION_PASSWORD`, `IRRIGATION_SESSION_DAYS` (default 30), `IRRIGATION_DATA_DIR`, `IRRIGATION_BACKFILL_DAYS` (default 30, demo farm only), `IRRIGATION_SPEED` (default 60), `IRRIGATION_TICK_SECONDS` (default 1), `IRRIGATION_FRONTEND_DIST`.
 
 ## Architecture
 
@@ -138,10 +180,11 @@ See [docs/architecture.md](docs/architecture.md) for the hardware integration pa
 
 ## Known limitations
 
-- **No real hardware.** The MQTT, REST, WebSocket, Modbus, ESP32, controller and weather-station adapters are documented placeholders. `POST /api/ingest` refuses messages while the simulator is active. The message tester in Settings shows what would be accepted.
-- **Schematic map.** The map is a local grid in metres, not satellite imagery. No GPS coordinates were invented. Devices and zones have empty latitude/longitude fields, ready for surveyed positions.
+- **Device connections.** Real devices connect over HTTPS through the device API. Direct MQTT, Modbus and LoRaWAN adapters are still placeholders; use a gateway that calls the device API. Pumps and tanks can report, but only valves take commands.
+- **Weather.** Weather and the forecast are simulated, also on a real farm. A real station can report through the device API as a weather-station device, but the forecast used for recommendations stays simulated.
+- **Map.** The demo farm is a schematic grid in metres. Farms made in Farm setup use real coordinates on Esri satellite imagery or OpenStreetMap tiles (loaded from those services).
 - **Notifications.** Only in-app notifications are delivered. Email, push and webhook channels can be configured but have no sending service.
-- **Sign-in.** The demo users have no passwords. The role checks are real, but this is not production authentication.
+- **Sign-in.** One shared password per server; the users behind it are roles, not separate accounts.
 - **One farm.** The data model has a farm record, but the interface manages a single farm.
 - **Translation coverage.** Greek covers the interface and the server's messages. Technical names (protocols, model numbers, the audit log's raw entries) stay as they are, and numbers written by the server keep English thousands separators.
 - **Recommendations** are rule-based (soil moisture, thresholds, forecast rain, heat). They never change schedules on their own. There is no plant-disease diagnosis.

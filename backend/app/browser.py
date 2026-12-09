@@ -10,6 +10,7 @@ Used by the self-contained artifact build (frontend `npm run build:live`).
 from __future__ import annotations
 
 import json
+import time
 import os
 from typing import Any, Optional
 
@@ -63,7 +64,11 @@ class BrowserRuntime:
         """Advance the simulation by the real time that passed; return the new snapshot as JSON."""
         s = self.service
         if s.running:
-            s.advance(s.speed * min(max(real_seconds, 0.0), 5.0))
+            gap = s.realtime_gap()  # a real farm keeps real time, also after a throttled background tab
+            if gap > 900:
+                s.now = time.time() - 60
+                gap = 60
+            s.advance(gap if gap > 1 else s.speed * min(max(real_seconds, 0.0), 5.0))
         return json.dumps(s.snapshot())
 
     def snapshot(self) -> str:

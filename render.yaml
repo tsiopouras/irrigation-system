@@ -1,0 +1,14 @@
+# Render blueprint: New → Blueprint → pick this repository. Set IRRIGATION_PASSWORD when asked.
+services:
+  - type: web
+    name: irrigation
+    runtime: docker
+    plan: starter          # a persistent disk needs a paid instance
+    healthCheckPath: /api/health
+    envVars:
+      - key: IRRIGATION_PASSWORD
+        sync: false        # entered in the Render dashboard, never stored in the repository
+    disk:
+      name: farm-data
+      mountPath: /data
+      sizeGB: 1

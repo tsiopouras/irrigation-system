@@ -242,3 +242,38 @@ def test_geo_round_trip():
     lat, lng = farmsetup.to_geo(x, y, origin)
     assert abs(lat - 37.91) < 1e-6 and abs(lng - 23.62) < 1e-6
     assert 1700 < x < 1800 and 1100 < y < 1110
+
+
+def test_password_sign_in(tmp_path, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "PASSWORD", "olive-2026")
+    with make_client(str(tmp_path / "pw.db"), backfill_days=0) as client:
+        assert client.get("/api/health").status_code == 200
+        assert client.get("/api/session").json() == {"required": True, "signed_in": False}
+        r = client.get("/api/state")
+        assert r.status_code == 401 and r.json()["code"] == "login_required"
+        assert client.post("/api/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/login", json={"password": "olive-2026"}).status_code == 200
+        assert client.get("/api/session").json()["signed_in"] is True
+        assert client.get("/api/state").status_code == 200
+        # devices use the device key, not the password
+        client.cookies.clear()
+        key = client.app.state.service.db.get_kv("device_key") or __import__("app.farmsetup", fromlist=["x"]).device_key(
+            client.app.state.service)
+        r = client.get("/api/device-api/devices", headers={"X-Device-Key": key})
+        assert r.status_code == 200
+        assert client.get("/api/state").status_code == 401
+        # a forged or expired cookie is refused
+        client.cookies.set("irr_session", "v1.9999999999.deadbeef")
+        assert client.get("/api/state").status_code == 401
+        # repeated wrong passwords are slowed down
+        for _ in range(10):
+            client.post("/api/login", json={"password": "nope"})
+        assert client.post("/api/login", json={"password": "olive-2026"}).status_code == 429
+
+
+def test_real_devices_keep_the_clock_at_real_time(farm: Api):
+    farm.post("/api/devices", {"type": "soil_moisture_sensor", "source": "external", **pt(100, 120)})
+    r = farm.c.post("/api/admin/sim", json={"action": "speed", "speed": 60})
+    assert r.status_code == 400 and "real time" in r.json()["detail"]

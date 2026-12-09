@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, farmsetup
+from . import auth, config, farmsetup
 from .db import Database
 from .engine import monitoring, scenarios
 from .engine.controller import ControlError
@@ -76,7 +76,11 @@ async def tick_loop(app: FastAPI) -> None:
         last = now
         try:
             if service.running:
-                service.advance(service.speed * elapsed)
+                gap = service.realtime_gap()
+                if gap > 900:  # the machine slept: jump instead of replaying hours of physics
+                    service.now = time.time() - 60
+                    gap = 60
+                service.advance(gap if gap > 1 else service.speed * elapsed)
             if hub.clients:
                 await hub.send_all(json.dumps({"type": "state", "data": service.snapshot()}))
             if now - last_save > 30:
@@ -122,6 +126,13 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
     @app.exception_handler(KeyError)
     async def _key_error(_: Request, exc: KeyError):
         return JSONResponse(status_code=404, content={"detail": str(exc).strip("'\"")})
+
+    @app.middleware("http")
+    async def _sign_in(request: Request, call_next):
+        if auth.enabled() and not auth.is_open(request.url.path):
+            if not auth.valid(request.app.state.service.db, request.cookies.get(auth.COOKIE)):
+                return JSONResponse(status_code=401, content={"detail": "Sign in required", "code": "login_required"})
+        return await call_next(request)
 
     register_routes(app)
     mount_frontend(app)
@@ -254,6 +265,10 @@ class TankBody(BaseModel):
     level: float = Field(ge=0, le=100)
 
 
+class LoginBody(BaseModel):
+    password: str = Field(max_length=500)
+
+
 class AckBody(BaseModel):
     ok: bool = True
     position: Optional[Literal["open", "closed"]] = None
@@ -323,8 +338,37 @@ def register_routes(app: FastAPI) -> None:
     async def state(request: Request):
         return svc(request).snapshot()
 
+    @app.get("/api/session")
+    async def session(request: Request):
+        return {"required": auth.enabled(),
+                "signed_in": not auth.enabled() or auth.valid(svc(request).db, request.cookies.get(auth.COOKIE))}
+
+    @app.post("/api/login")
+    async def login(request: Request, body: LoginBody):
+        if not auth.enabled():
+            return {"ok": True}
+        ip = request.client.host if request.client else "?"
+        if auth.too_many_failures(ip):
+            raise HTTPException(429, "Too many wrong passwords. Wait ten minutes and try again.")
+        if not auth.check_password(ip, body.password):
+            raise HTTPException(401, "Wrong password")
+        res = JSONResponse({"ok": True})
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        res.set_cookie(auth.COOKIE, auth.make_token(svc(request).db), max_age=config.SESSION_DAYS * 86400,
+                       httponly=True, samesite="lax", secure=secure, path="/")
+        return res
+
+    @app.post("/api/logout")
+    async def logout():
+        res = JSONResponse({"ok": True})
+        res.delete_cookie(auth.COOKIE, path="/")
+        return res
+
     @app.websocket("/api/ws")
     async def ws_endpoint(ws: WebSocket):
+        if auth.enabled() and not auth.valid(ws.app.state.service.db, ws.cookies.get(auth.COOKIE)):
+            await ws.close(code=4401)
+            return
         await ws.accept()
         hub: Hub = ws.app.state.hub
         hub.clients.add(ws)

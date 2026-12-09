@@ -1,12 +1,13 @@
 import { Loader2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { t } from './lib/i18n'
 import { usePrefs } from './lib/prefs'
 import { ENGINE } from './lib/engine'
 import { hashFor, pathFor, PREVIEW } from './lib/preview'
-import { useStore } from './lib/store'
+import { signIn, useStore } from './lib/store'
+import { ApiError } from './lib/api'
 import Overview from './pages/Overview'
 
 const Monitoring = lazy(() => import('./pages/Monitoring'))
@@ -66,6 +67,40 @@ function Router({ children }: { children: ReactNode }) {
 /** Where the live app is published (GitHub Pages). */
 const LIVE_APP_URL = 'https://tsiopouras.github.io/irrigation-app/'
 
+function SignIn() {
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await signIn(password)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-3 rounded-lg border border-gray-200 bg-surface p-5 shadow-sm">
+        <div className="text-lg font-semibold">{t('Smart Irrigation')}</div>
+        <p className="text-sm text-gray-600">{t('Enter the password of this farm server.')}</p>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-600">{t('Password')}</span>
+          <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} className="block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none" />
+        </label>
+        {error && <p className="text-sm text-red-700">{t(error)}</p>}
+        <button type="submit" disabled={busy || !password} className="w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:opacity-50">
+          {t(busy ? 'Signing in…' : 'Sign in')}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 function StartScreen() {
   const stage = useStore((s) => s.engineStage)
   const error = useStore((s) => s.engineError)
@@ -113,6 +148,8 @@ function StartScreen() {
 export default function App() {
   const snap = useStore((s) => s.snap)
   const lang = usePrefs((s) => s.lang)
+  const needLogin = useStore((s) => s.needLogin)
+  if (needLogin) return <SignIn />
   if (!snap) return <StartScreen />
   return (
     <Router>

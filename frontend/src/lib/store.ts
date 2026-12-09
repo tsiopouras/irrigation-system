@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, ApiError } from './api'
+import { api, ApiError, setLoginHandler } from './api'
 import { ENGINE, startEngine } from './engine'
 import { alertSound } from './sound'
 import type { ControlResult, Snapshot } from './types'
@@ -32,6 +32,8 @@ interface State {
   engineStage: string
   engineError: string | null
   engineRestored: boolean
+  needLogin: boolean
+  signedIn: boolean
   setSnap: (s: Snapshot) => void
   setConnected: (c: boolean) => void
   setUser: (id: string) => void
@@ -74,6 +76,8 @@ export const useStore = create<State>((set, get) => ({
   engineStage: '',
   engineError: null,
   engineRestored: false,
+  needLogin: false,
+  signedIn: false,
   setSnap: (s) => {
     announceNewAlerts(get().snap, s)
     set({ snap: s, lastMessageAt: Date.now() })
@@ -136,6 +140,20 @@ let ws: WebSocket | null = null
 let retry = 0
 let pingTimer: number | undefined
 
+setLoginHandler(() => useStore.setState({ needLogin: true }))
+
+/** Sign in with the server password, then start live updates. */
+export async function signIn(password: string): Promise<void> {
+  await api.post('/api/login', { password })
+  useStore.setState({ needLogin: false, signedIn: true })
+  startSocket()
+}
+
+export async function signOut(): Promise<void> {
+  await api.post('/api/logout', {}).catch(() => undefined)
+  location.reload()
+}
+
 export function connectLive() {
   const { setSnap, setConnected } = useStore.getState()
   if (ENGINE) {
@@ -151,6 +169,22 @@ export function connectLive() {
     })
     return
   }
+  // a server reachable by others asks for its password first (IRRIGATION_PASSWORD)
+  api
+    .get<{ required: boolean; signed_in: boolean }>('/api/session')
+    .then((s) => {
+      useStore.setState({ signedIn: s.required && s.signed_in })
+      if (s.required && !s.signed_in) useStore.setState({ needLogin: true })
+      else startSocket()
+    })
+    .catch(() => startSocket())
+}
+
+let socketStarted = false
+function startSocket() {
+  if (socketStarted) return
+  socketStarted = true
+  const { setSnap, setConnected } = useStore.getState()
   // initial state over REST so the page renders even before the socket opens
   api.get<Snapshot>('/api/state').then(setSnap).catch(() => undefined)
   const open = () => {
@@ -170,8 +204,13 @@ export function connectLive() {
         /* ignore malformed frames */
       }
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       setConnected(false)
+      if (ev.code === 4401) {
+        socketStarted = false
+        useStore.setState({ needLogin: true, snap: null })
+        return
+      }
       clearInterval(pingTimer)
       retry = Math.min(retry + 1, 6)
       setTimeout(open, 500 * 2 ** retry)

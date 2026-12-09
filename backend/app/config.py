@@ -27,3 +27,9 @@ DEFAULT_SPEED = float(os.environ.get("IRRIGATION_SPEED", "60"))
 
 # Disable the background tick loop (used by tests, which step manually).
 AUTOSTART = os.environ.get("IRRIGATION_AUTOSTART", "1") == "1"
+
+# Sign-in for a server that is reachable by others. When set, the web interface and API ask for
+# this password (devices use the separate device key). Leave empty only on a private network.
+PASSWORD = os.environ.get("IRRIGATION_PASSWORD", "")
+# How long a sign-in lasts.
+SESSION_DAYS = int(os.environ.get("IRRIGATION_SESSION_DAYS", "30"))

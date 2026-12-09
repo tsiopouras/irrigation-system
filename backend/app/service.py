@@ -311,6 +311,10 @@ class FarmService:
         self.leak_estimate = st.get("leak", {})
         self.last_store = st.get("last_store", 0.0)
         self.last_message_at = st.get("last_message_at")
+        if not self.farm.is_demo and self.running:
+            # a real farm runs on real time: after downtime the clock jumps to now (devices that
+            # stayed silent show as offline until they report again) instead of replaying the gap
+            self.now = max(self.now, time.time())
         self.rate_epoch = self.now
         self.weather.update(self.now, 60)
         self._compute_zone_metrics()
@@ -318,6 +322,12 @@ class FarmService:
                        "Configuration and history were restored; the simulation continues from where it stopped.")
 
     # ================================================================== simulation step
+    def realtime_gap(self) -> float:
+        """Seconds the clock of a real farm (not the demo) is behind real time at 1× speed."""
+        if self.farm.is_demo or self.speed != 1 or not self.running:
+            return 0.0
+        return time.time() - self.now
+
     def advance(self, sim_seconds: float) -> None:
         """Advance the simulation by `sim_seconds` in 60-second physics steps."""
         remaining = sim_seconds
@@ -1169,6 +1179,8 @@ class FarmService:
     def set_speed(self, speed: float) -> None:
         if speed not in SPEEDS:
             raise ValueError(f"Speed must be one of {SPEEDS}")
+        if speed != 1 and any(d.source == "external" for d in self.devices.values()):
+            raise ValueError("The clock runs at real time (1×) while the farm has real devices.")
         self.speed = speed
 
     def set_last_maintenance(self, device_id: str, ts: float) -> None:

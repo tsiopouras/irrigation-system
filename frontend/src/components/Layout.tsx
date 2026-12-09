@@ -29,7 +29,7 @@ import { ago, fmtClock } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { resetEngineFarm } from '../lib/engine'
 import { PREVIEW } from '../lib/preview'
-import { useCurrentUser, useSnap, useStore } from '../lib/store'
+import { signOut, useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
 import { ConfirmHost, SeverityIcon, ToastHost } from './ui'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
@@ -150,6 +150,7 @@ function UserMenu() {
   const snap = useSnap()
   const user = useCurrentUser()
   const setUser = useStore((s) => s.setUser)
+  const signedIn = useStore((s) => s.signedIn)
   return (
     <Popover
       button={(_, toggle) => (
@@ -167,7 +168,7 @@ function UserMenu() {
     >
       {(close) => (
         <div className="p-2">
-          <div className="px-2 py-1.5 text-xs text-gray-500">{_t('Demo sign-in: switch user to see what each role can do. There is no password in this demo.')}</div>
+          <div className="px-2 py-1.5 text-xs text-gray-500">{_t(signedIn ? 'Switch user to work with that role.' : 'Demo sign-in: switch user to see what each role can do. There is no password in this demo.')}</div>
           {snap.users.map((u) => (
             <button
               key={u.id}
@@ -184,6 +185,11 @@ function UserMenu() {
               <span className="text-xs text-gray-500 capitalize">{_t(u.role)}</span>
             </button>
           ))}
+          {signedIn && (
+            <button onClick={() => signOut()} className="mt-1 w-full rounded-md border-t border-gray-100 px-2 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
+              {_t('Sign out')}
+            </button>
+          )}
         </div>
       )}
     </Popover>

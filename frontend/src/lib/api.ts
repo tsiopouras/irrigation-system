@@ -9,6 +9,12 @@ export class ApiError extends Error {
   }
 }
 
+let onLoginRequired: (() => void) | null = null
+/** Called when the server says the sign-in has expired. */
+export function setLoginHandler(fn: () => void) {
+  onLoginRequired = fn
+}
+
 function currentUser(): string {
   try {
     return localStorage.getItem('demo-user') || 'u-admin'
@@ -58,6 +64,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw new ApiError(0, 'Cannot reach the server. Check that the backend is running.')
   }
   const data = parse(await res.text())
+  if (res.status === 401 && data && typeof data === 'object' && (data as { code?: string }).code === 'login_required') onLoginRequired?.()
   if (!res.ok) throw new ApiError(res.status, detailOf(data, res.status))
   return data as T
 }
