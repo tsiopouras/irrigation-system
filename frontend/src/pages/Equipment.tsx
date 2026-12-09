@@ -7,6 +7,7 @@ import { Card, toneOf, HealthBadge, Input, PageHeader, Select, SeverityIcon, Sta
 import { ago, deviceReading, fmtDate, HEALTH_LABEL, TYPE_LABEL } from '../lib/format'
 import { useSnap, useStore } from '../lib/store'
 import type { DeviceType, Health } from '../lib/types'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 const TYPE_ORDER: DeviceType[] = ['valve', 'pump', 'tank', 'flow_meter', 'pressure_sensor', 'soil_moisture_sensor', 'temperature_sensor', 'humidity_sensor', 'weather_station', 'gateway']
 
@@ -61,7 +62,7 @@ export default function Equipment() {
         ))}
       </div>
 
-      {faults.length > 0 && (
+      {_tx(faults.length > 0 && (
         <Card title={`Detected faults (${faults.length})`} subtitle="What the monitoring engine found, why it matters and what to check">
           <ul className="space-y-3">
             {faults.map((a) => (
@@ -70,7 +71,7 @@ export default function Equipment() {
                   <SeverityIcon severity={a.severity} className="mt-0.5 h-4 w-4 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-gray-900">{a.title}</span>
+                      <span className="text-sm font-medium text-gray-900">{_tx(a.title)}</span>
                       {a.device_ids.map((id) => (
                         <button key={id} onClick={() => openDevice(id)} className="rounded bg-surface px-1.5 text-xs font-medium text-water-700 ring-1 ring-gray-200 hover:underline">
                           {id}
@@ -79,25 +80,22 @@ export default function Equipment() {
                     </div>
                     <div className="mt-1 grid gap-1 text-sm sm:grid-cols-2 sm:gap-4">
                       <p className="text-gray-700">
-                        <span className="font-medium">What happened: </span>
-                        {a.description}
+                        <span className="font-medium">{_t('What happened:')}{' '}</span>
+                        {_tx(a.description)}
                       </p>
                       <p className="text-gray-700">
-                        <span className="font-medium">What to check: </span>
-                        {a.suggested_action}
+                        <span className="font-medium">{_t('What to check:')}{' '}</span>
+                        {_tx(a.suggested_action)}
                       </p>
                     </div>
-                    <div className="mt-1 text-xs text-gray-500">
-                      Detected {ago(a.created_at, snap.sim.now)}
-                      {a.status === 'acknowledged' && ` · acknowledged by ${a.acknowledged_by}`}
-                    </div>
+                    <div className="mt-1 text-xs text-gray-500">{_t('Detected {a}{b}', { a: _v(ago(a.created_at, snap.sim.now)), b: _v(a.status === 'acknowledged' && ` · acknowledged by ${a.acknowledged_by}`) })}</div>
                   </div>
                 </div>
               </li>
             ))}
           </ul>
         </Card>
-      )}
+      ))}
 
       <Card
         title={`Devices (${list.length} of ${snap.devices.length})`}
@@ -106,33 +104,33 @@ export default function Equipment() {
           <div className="flex flex-wrap gap-2">
             <div className="relative">
               <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
-              <Input className="w-40 pl-7" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input className="w-40 pl-7" placeholder={_t('Search')} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-            <Select className="w-auto" value={type} onChange={(e) => setParam('type', e.target.value)} aria-label="Type">
-              <option value="all">All types</option>
+            <Select className="w-auto" value={type} onChange={(e) => setParam('type', e.target.value)} aria-label={_t('Type')}>
+              <option value="all">{_t('All types')}</option>
               {TYPE_ORDER.map((t) => (
                 <option key={t} value={t}>
                   {TYPE_LABEL[t]}
                 </option>
               ))}
             </Select>
-            <Select className="w-auto" value={status} onChange={(e) => setParam('status', e.target.value)} aria-label="Status">
-              <option value="all">Any status</option>
-              <option value="problem">Any problem</option>
+            <Select className="w-auto" value={status} onChange={(e) => setParam('status', e.target.value)} aria-label={_t('Status')}>
+              <option value="all">{_t('Any status')}</option>
+              <option value="problem">{_t('Any problem')}</option>
               {(['ok', 'warning', 'critical', 'offline'] as Health[]).map((h) => (
                 <option key={h} value={h}>
                   {HEALTH_LABEL[h]}
                 </option>
               ))}
             </Select>
-            <Select className="w-auto" value={zone} onChange={(e) => setParam('zone', e.target.value)} aria-label="Zone">
-              <option value="all">All zones</option>
+            <Select className="w-auto" value={zone} onChange={(e) => setParam('zone', e.target.value)} aria-label={_t('Zone')}>
+              <option value="all">{_t('All zones')}</option>
               {snap.zones.map((z) => (
                 <option key={z.id} value={z.id}>
-                  {z.name}
+                  {_tx(z.name)}
                 </option>
               ))}
-              <option value="none">Shared / no zone</option>
+              <option value="none">{_t('Shared / no zone')}</option>
             </Select>
           </div>
         }
@@ -141,13 +139,13 @@ export default function Equipment() {
           <table className="w-full min-w-[900px] text-sm">
             <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
               <tr>
-                <th className="px-4 py-2">Device</th>
-                <th className="px-3 py-2">Zone</th>
-                <th className="px-3 py-2">State</th>
-                <th className="px-3 py-2">Health</th>
-                <th className="px-3 py-2">Last data</th>
-                <th className="px-3 py-2">Power</th>
-                <th className="px-3 py-2">Maintenance</th>
+                <th className="px-4 py-2">{_t('Device')}</th>
+                <th className="px-3 py-2">{_t('Zone')}</th>
+                <th className="px-3 py-2">{_t('State')}</th>
+                <th className="px-3 py-2">{_t('Health')}</th>
+                <th className="px-3 py-2">{_t('Last data')}</th>
+                <th className="px-3 py-2">{_t('Power')}</th>
+                <th className="px-3 py-2">{_t('Maintenance')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -162,48 +160,46 @@ export default function Equipment() {
                       <div className="flex items-center gap-2">
                         <Icon className="h-4 w-4 shrink-0 text-gray-500" />
                         <div className="min-w-0">
-                          <div className="font-medium text-gray-900">{d.name}</div>
+                          <div className="font-medium text-gray-900">{_tx(d.name)}</div>
                           <div className="text-xs text-gray-500">
                             {d.id} · {TYPE_LABEL[d.type]}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-gray-700">{z?.name ?? <span className="text-gray-500">shared</span>}</td>
+                    <td className="px-3 py-2 text-gray-700">{_tx(z?.name ?? <span className="text-gray-500">{_t('shared')}</span>)}</td>
                     <td className="num px-3 py-2">{deviceReading(d)}</td>
                     <td className="px-3 py-2">
                       <HealthBadge status={d.runtime.status} />
-                      {d.runtime.status !== 'ok' && <div className="mt-0.5 max-w-64 truncate text-xs text-gray-500" title={d.runtime.status_text}>{d.runtime.status_text}</div>}
+                      {_tx(d.runtime.status !== 'ok' && <div className="mt-0.5 max-w-64 truncate text-xs text-gray-500" title={_tx(d.runtime.status_text)}>{_tx(d.runtime.status_text)}</div>)}
                     </td>
                     <td className="num px-3 py-2 text-xs text-gray-600">
                       {ago(d.runtime.last_seen, snap.sim.now)}
-                      {d.runtime.connection === 'intermittent' && <div className="text-orange-700">intermittent</div>}
+                      {_tx(d.runtime.connection === 'intermittent' && <div className="text-orange-700">{_t('intermittent')}</div>)}
                     </td>
-                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">mains</span>}</td>
+                    <td className="px-3 py-2 text-xs">{_tx(d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">{_t('mains')}</span>)}</td>
                     <td className={clsx('px-3 py-2 text-xs', overdue ? 'font-medium text-orange-700' : 'text-gray-600')}>
-                      {overdue && <Wrench className="mr-1 inline h-3.5 w-3.5" />}
-                      {overdue ? 'due ' : 'next '}
+                      {_tx(overdue && <Wrench className="mr-1 inline h-3.5 w-3.5" />)}
+                      {_tx(overdue ? 'due ' : 'next ')}
                       {fmtDate(due)}
                     </td>
                   </tr>
                 )
               })}
-              {!list.length && (
+              {_tx(!list.length && (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
-                    No devices match the filters.
+                    {_t('No devices match the filters.')}
                   </td>
                 </tr>
-              )}
+              ))}
             </tbody>
           </table>
         </div>
       </Card>
-      {maintenance.length > 0 && (
-        <p className="text-xs text-gray-500">
-          {maintenance.length} maintenance reminder{maintenance.length > 1 && 's'} active. Record completed work from the device panel to clear it.
-        </p>
-      )}
+      {_tx(maintenance.length > 0 && (
+        <p className="text-xs text-gray-500">{_t('{a} maintenance reminder{b} active. Record completed work from the device panel to clear it.', { a: _v(maintenance.length), b: _v(maintenance.length > 1 && 's') })}</p>
+      ))}
     </div>
   )
 }

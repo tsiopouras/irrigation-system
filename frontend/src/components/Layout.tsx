@@ -29,6 +29,7 @@ import { usePrefs } from '../lib/prefs'
 import { useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
 import { ConfirmHost, SeverityIcon, ToastHost } from './ui'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export const NAV: { to: string; label: string; icon: ReactNode; minRole?: 'admin' }[] = [
   { to: '/', label: 'Overview', icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -48,7 +49,7 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   const snap = useSnap()
   const active = snap.alert_counts.critical + snap.alert_counts.warning
   return (
-    <nav className="flex flex-col gap-0.5 p-2" aria-label="Main">
+    <nav className="flex flex-col gap-0.5 p-2" aria-label={_t('Main')}>
       {NAV.map((n) => (
         <NavLink
           key={n.to}
@@ -63,10 +64,10 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
           }
         >
           {n.icon}
-          <span className="flex-1">{n.label}</span>
-          {n.to === '/alerts' && active > 0 && (
+          <span className="flex-1">{_tx(n.label)}</span>
+          {_tx(n.to === '/alerts' && active > 0 && (
             <span className={clsx('num rounded-full px-1.5 text-xs', snap.alert_counts.critical ? 'bg-danger text-white' : 'bg-warn text-white')}>{active}</span>
-          )}
+          ))}
         </NavLink>
       ))}
     </nav>
@@ -85,11 +86,11 @@ function Popover({ button, children, align = 'right' }: { button: (open: boolean
   return (
     <div className="relative" ref={ref}>
       {button(open, () => setOpen(!open))}
-      {open && (
+      {_tx(open && (
         <div className={clsx('absolute top-full z-[1000] mt-1.5 w-[min(22rem,calc(100vw-1rem))] rounded-lg border border-gray-200 bg-surface shadow-lg', align === 'right' ? 'right-0' : 'left-0')}>
           {children(() => setOpen(false))}
         </div>
-      )}
+      ))}
     </div>
   )
 }
@@ -100,40 +101,40 @@ function Notifications() {
   return (
     <Popover
       button={(_, toggle) => (
-        <button onClick={toggle} className="relative rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={`Notifications, ${n.unread} unread`}>
+        <button onClick={toggle} className="relative rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={_tx(`Notifications, ${n.unread} unread`)}>
           <Bell className="h-5 w-5" />
-          {n.unread > 0 && <span className="num absolute top-1 right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 text-white">{n.unread > 99 ? '99+' : n.unread}</span>}
+          {_tx(n.unread > 0 && <span className="num absolute top-1 right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 text-white">{_tx(n.unread > 99 ? '99+' : n.unread)}</span>)}
         </button>
       )}
     >
       {(close) => (
         <div>
           <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
-            <span className="text-sm font-semibold">Notifications</span>
-            {n.unread > 0 && (
+            <span className="text-sm font-semibold">{_t('Notifications')}</span>
+            {_tx(n.unread > 0 && (
               <button className="text-xs font-medium text-water-700 hover:underline" onClick={() => api.post('/api/notifications/read').catch(() => undefined)}>
-                Mark all read
+                {_t('Mark all read')}
               </button>
-            )}
+            ))}
           </div>
           <ul className="max-h-96 divide-y divide-gray-100 overflow-y-auto">
-            {n.items.length === 0 && <li className="p-4 text-center text-sm text-gray-500">No notifications.</li>}
+            {_tx(n.items.length === 0 && <li className="p-4 text-center text-sm text-gray-500">{_t('No notifications.')}</li>)}
             {n.items.slice(0, 20).map((i) => (
               <li key={i.id}>
                 <Link to="/alerts" onClick={close} className={clsx('flex gap-2 px-3 py-2 hover:bg-gray-50', !i.read && 'bg-water-50/50')}>
                   <SeverityIcon severity={i.severity} className="mt-0.5 h-4 w-4 shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm text-gray-900">{i.title}</div>
+                    <div className="truncate text-sm text-gray-900">{_tx(i.title)}</div>
                     <div className="text-xs text-gray-500">
-                      {i.kind === 'resolved' ? 'Resolved' : i.kind === 'escalated' ? 'Escalated' : 'New'} · {ago(i.ts, snap.sim.now)}
+                      {_tx(i.kind === 'resolved' ? 'Resolved' : i.kind === 'escalated' ? 'Escalated' : 'New')} · {ago(i.ts, snap.sim.now)}
                     </div>
                   </div>
-                  {!i.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-water-500" />}
+                  {_tx(!i.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-water-500" />)}
                 </Link>
               </li>
             ))}
           </ul>
-          <div className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">In-app notifications are active. Email, push and webhook channels are prepared but not connected (Settings).</div>
+          <div className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">{_t('In-app notifications are active. Email, push and webhook channels are prepared but not connected (Settings).')}</div>
         </div>
       )}
     </Popover>
@@ -152,8 +153,8 @@ function UserMenu() {
             {user?.name.split(' ').map((p) => p[0]).join('').slice(0, 2)}
           </span>
           <span className="hidden text-left leading-tight md:block">
-            <span className="block text-sm font-medium text-gray-900">{user?.name}</span>
-            <span className="block text-xs text-gray-500 capitalize">{user?.role}</span>
+            <span className="block text-sm font-medium text-gray-900">{_tx(user?.name)}</span>
+            <span className="block text-xs text-gray-500 capitalize">{_t(user?.role ?? '')}</span>
           </span>
           <ChevronDown className="hidden h-4 w-4 text-gray-500 md:block" />
         </button>
@@ -161,7 +162,7 @@ function UserMenu() {
     >
       {(close) => (
         <div className="p-2">
-          <div className="px-2 py-1.5 text-xs text-gray-500">Demo sign-in: switch user to see what each role can do. There is no password in this demo.</div>
+          <div className="px-2 py-1.5 text-xs text-gray-500">{_t('Demo sign-in: switch user to see what each role can do. There is no password in this demo.')}</div>
           {snap.users.map((u) => (
             <button
               key={u.id}
@@ -172,10 +173,10 @@ function UserMenu() {
               className={clsx('flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-100', u.id === user?.id && 'bg-brand-50')}
             >
               <span>
-                <span className="block font-medium">{u.name}</span>
-                <span className="block text-xs text-gray-500">{u.title}</span>
+                <span className="block font-medium">{_tx(u.name)}</span>
+                <span className="block text-xs text-gray-500">{_tx(u.title)}</span>
               </span>
-              <span className="text-xs text-gray-500 capitalize">{u.role}</span>
+              <span className="text-xs text-gray-500 capitalize">{_t(u.role)}</span>
             </button>
           ))}
         </div>
@@ -194,13 +195,13 @@ export function DisplayToggles() {
       <button
         onClick={() => setLang(lang === 'el' ? 'en' : 'el')}
         className="rounded-md px-2 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100"
-        aria-label={lang === 'el' ? 'Switch to English' : 'Αλλαγή σε Ελληνικά'}
-        title={lang === 'el' ? 'English' : 'Ελληνικά'}
+        aria-label={_tx(lang === 'el' ? 'Switch to English' : 'Αλλαγή σε Ελληνικά')}
+        title={_tx(lang === 'el' ? 'English' : 'Ελληνικά')}
       >
-        {lang === 'el' ? 'EN' : 'ΕΛ'}
+        {_tx(lang === 'el' ? 'EN' : 'ΕΛ')}
       </button>
-      <button onClick={() => setTheme(next)} className="rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={label} title={label}>
-        {theme === 'system' ? <SunMoon className="h-5 w-5" /> : dark ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+      <button onClick={() => setTheme(next)} className="rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={_t(label)} title={_t(label)}>
+        {_tx(theme === 'system' ? <SunMoon className="h-5 w-5" /> : dark ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />)}
       </button>
     </div>
   )
@@ -212,39 +213,39 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
   const { critical, warning } = snap.alert_counts
   return (
     <header className="sticky top-0 z-[900] flex h-14 items-center gap-2 border-b border-gray-200 bg-surface px-2 sm:px-4">
-      <button className="rounded-md p-2 text-gray-600 hover:bg-gray-100 lg:hidden" onClick={onMenu} aria-label="Open menu">
+      <button className="rounded-md p-2 text-gray-600 hover:bg-gray-100 lg:hidden" onClick={onMenu} aria-label={_t('Open menu')}>
         <Menu className="h-5 w-5" />
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{snap.farm.name}</span>
-          <span className="hidden rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title="All devices and readings are simulated. No real equipment is connected.">
-            SIMULATION
+          <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{_tx(snap.farm.name)}</span>
+          <span className="hidden rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title={_t('All devices and readings are simulated. No real equipment is connected.')}>
+            {_t('SIMULATION')}
           </span>
         </div>
-        <div className="num truncate text-xs text-gray-500" title="Simulation clock">
-          {fmtClock(snap.sim.now)} · {snap.sim.running ? `${snap.sim.speed}× speed` : 'paused'}
+        <div className="num truncate text-xs text-gray-500" title={_t('Simulation clock')}>
+          {fmtClock(snap.sim.now)} · {_tx(snap.sim.running ? `${snap.sim.speed}× speed` : 'paused')}
         </div>
       </div>
       <div
         className={clsx('hidden items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium sm:flex', connected ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700')}
-        title={connected ? 'Live connection to the farm server is working' : 'Connection lost. Reconnecting…'}
+        title={_tx(connected ? 'Live connection to the farm server is working' : 'Connection lost. Reconnecting…')}
       >
-        {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-        {connected ? 'Live' : 'Reconnecting'}
+        {_tx(connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />)}
+        {_tx(connected ? 'Live' : 'Reconnecting')}
       </div>
-      <Link to="/alerts" className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title="Active alerts">
-        {critical > 0 && (
+      <Link to="/alerts" className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title={_t('Active alerts')}>
+        {_tx(critical > 0 && (
           <span className="num flex items-center gap-1 rounded bg-danger px-1.5 py-0.5 text-xs font-semibold text-white">
             <SeverityIcon severity="critical" className="h-3.5 w-3.5 text-white" /> {critical}
           </span>
-        )}
-        {warning > 0 && (
+        ))}
+        {_tx(warning > 0 && (
           <span className="num flex items-center gap-1 rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-white">
             <SeverityIcon severity="warning" className="h-3.5 w-3.5 text-white" /> {warning}
           </span>
-        )}
-        {critical + warning === 0 && <span className="text-xs text-brand-700">No active alerts</span>}
+        ))}
+        {_tx(critical + warning === 0 && <span className="text-xs text-brand-700">{_t('No active alerts')}</span>)}
       </Link>
       <DisplayToggles />
       <Notifications />
@@ -258,23 +259,23 @@ const MOBILE_TABS = ['/', '/alerts', '/zones', '/map']
 function MobileTabs({ onMore }: { onMore: () => void }) {
   const snap = useSnap()
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-[900] grid grid-cols-5 border-t border-gray-200 bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Quick">
+    <nav className="fixed inset-x-0 bottom-0 z-[900] grid grid-cols-5 border-t border-gray-200 bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label={_t('Quick')}>
       {MOBILE_TABS.map((to) => {
         const n = NAV.find((x) => x.to === to)!
         return (
           <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => clsx('relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium', isActive ? 'text-brand-700' : 'text-gray-500')}>
             {n.icon}
-            {n.label.replace('Irrigation ', '')}
-            {to === '/alerts' && snap.alert_counts.critical + snap.alert_counts.warning > 0 && (
+            {_t(n.label === 'Irrigation Zones' ? 'Zones' : n.label)}
+            {_tx(to === '/alerts' && snap.alert_counts.critical + snap.alert_counts.warning > 0 && (
               <span className={clsx('num absolute top-1 left-1/2 ml-2 rounded-full px-1 text-[10px] text-white', snap.alert_counts.critical ? 'bg-danger' : 'bg-warn')}>
                 {snap.alert_counts.critical + snap.alert_counts.warning}
               </span>
-            )}
+            ))}
           </NavLink>
         )
       })}
       <button onClick={onMore} className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-gray-500">
-        <Menu className="h-4 w-4" /> More
+        <Menu className="h-4 w-4" />{' '}{_t('More')}
       </button>
     </nav>
   )
@@ -295,12 +296,12 @@ export function Layout() {
         </div>
         <SimFooter />
       </aside>
-      {drawer && (
+      {_tx(drawer && (
         <div className="fixed inset-0 z-[1000] bg-black/50 lg:hidden" onClick={() => setDrawer(false)}>
           <aside className="flex h-full w-72 flex-col bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pr-2">
               <Brand />
-              <button onClick={() => setDrawer(false)} className="rounded p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Close menu">
+              <button onClick={() => setDrawer(false)} className="rounded p-1.5 text-gray-500 hover:bg-gray-100" aria-label={_t('Close menu')}>
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -310,12 +311,12 @@ export function Layout() {
             <SimFooter />
           </aside>
         </div>
-      )}
+      ))}
       <div className="lg:pl-60">
         <Topbar onMenu={() => setDrawer(true)} />
-        {!connected && everConnected && (
-          <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">Connection to the farm server was lost. Values shown may be out of date. Reconnecting automatically…</div>
-        )}
+        {_tx(!connected && everConnected && (
+          <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{_t('Connection to the farm server was lost. Values shown may be out of date. Reconnecting automatically…')}</div>
+        ))}
         <main className="mx-auto max-w-[1600px] px-3 pt-4 pb-24 sm:px-5 lg:pb-8">
           <Outlet />
         </main>
@@ -335,8 +336,8 @@ function Brand() {
         <Sprout className="h-5 w-5" />
       </span>
       <span className="leading-tight">
-        <span className="block text-sm font-semibold text-gray-900">Smart Irrigation</span>
-        <span className="block text-[11px] text-gray-500">Farm monitoring demo</span>
+        <span className="block text-sm font-semibold text-gray-900">{_t('Smart Irrigation')}</span>
+        <span className="block text-[11px] text-gray-500">{_t('Farm monitoring demo')}</span>
       </span>
     </Link>
   )
@@ -346,10 +347,10 @@ function SimFooter() {
   const snap = useSnap()
   return (
     <div className="border-t border-gray-200 p-3 text-xs text-gray-500">
-      <div className="font-medium text-violet-700">Demo mode: simulated devices</div>
-      <div className="mt-0.5">Data source: {snap.sim.provider}. Weather: {snap.sim.weather_provider}.</div>
+      <div className="font-medium text-violet-700">{_t('Demo mode: simulated devices')}</div>
+      <div className="mt-0.5">{_t('Data source: {a}. Weather: {b}.', { a: _v(snap.sim.provider), b: _v(snap.sim.weather_provider) })}</div>
       <Link to="/admin" className="mt-1 inline-block text-water-700 hover:underline">
-        Simulation controls →
+        {_t('Simulation controls →')}
       </Link>
     </div>
   )

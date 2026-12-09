@@ -6,6 +6,7 @@ import { Badge, Button, Card, Empty, Field, Input, PageHeader, Segmented, Severi
 import { api } from '../lib/api'
 import { dayStartInTz, fmtDateTime, isoDate, litres, num } from '../lib/format'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 type Kind = 'daily' | 'weekly' | 'monthly' | 'custom'
 
@@ -64,16 +65,16 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
         actions={
           <>
             <a href={`/api/reports/${r.id}/export.pdf`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
-              <FileText className="h-3.5 w-3.5" /> PDF
+              <FileText className="h-3.5 w-3.5" />{' '}{_t('PDF')}
             </a>
             <a href={`/api/reports/${r.id}/export.csv`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
-              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV
+              <FileSpreadsheet className="h-3.5 w-3.5" />{' '}{_t('CSV')}
             </a>
-            {canDelete && <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove} aria-label="Delete report" />}
+            {_tx(canDelete && <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove} aria-label={_t('Delete report')} />)}
           </>
         }
       >
-        <p className="text-sm leading-relaxed text-gray-800">{r.summary}</p>
+        <p className="text-sm leading-relaxed text-gray-800">{_tx(r.summary)}</p>
       </Card>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -90,47 +91,43 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
           <table className="w-full min-w-[920px] text-sm">
             <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
               <tr>
-                <th className="px-4 py-2">Zone</th>
-                <th className="px-3 py-2 text-right">Water</th>
-                <th className="px-3 py-2 text-right">Of target</th>
-                <th className="px-3 py-2 text-right">Runs</th>
-                <th className="px-3 py-2">Soil moisture</th>
-                <th className="px-3 py-2 text-right">Faults</th>
-                <th className="px-3 py-2">Summary</th>
+                <th className="px-4 py-2">{_t('Zone')}</th>
+                <th className="px-3 py-2 text-right">{_t('Water')}</th>
+                <th className="px-3 py-2 text-right">{_t('Of target')}</th>
+                <th className="px-3 py-2 text-right">{_t('Runs')}</th>
+                <th className="px-3 py-2">{_t('Soil moisture')}</th>
+                <th className="px-3 py-2 text-right">{_t('Faults')}</th>
+                <th className="px-3 py-2">{_t('Summary')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {r.zones.map((z) => (
                 <tr key={z.zone_id} className="align-top">
                   <td className="px-4 py-2">
-                    <div className="font-medium">{z.zone_name}</div>
-                    <div className="text-xs text-gray-500">
-                      {z.crop} · {num(z.area_ha, 1)} ha
-                    </div>
+                    <div className="font-medium">{_tx(z.zone_name)}</div>
+                    <div className="text-xs text-gray-500">{_t('{a} · {b} ha', { a: _v(z.crop), b: _v(num(z.area_ha, 1)) })}</div>
                   </td>
                   <td className="num px-3 py-2 text-right">{litres(z.litres)}</td>
-                  <td className={clsx('num px-3 py-2 text-right', z.percent_of_target !== null && z.percent_of_target > 120 && 'text-orange-700')}>{z.percent_of_target === null ? '—' : `${z.percent_of_target}%`}</td>
+                  <td className={clsx('num px-3 py-2 text-right', z.percent_of_target !== null && z.percent_of_target > 120 && 'text-orange-700')}>{_tx(z.percent_of_target === null ? '—' : `${z.percent_of_target}%`)}</td>
                   <td className="num px-3 py-2 text-right">
                     {z.irrigation_events}
-                    {z.runs_when_wet > 0 && <div className="text-xs text-orange-700">{z.runs_when_wet} when wet</div>}
+                    {_tx(z.runs_when_wet > 0 && <div className="text-xs text-orange-700">{_t('{a} when wet', { a: _v(z.runs_when_wet) })}</div>)}
                   </td>
                   <td className="num px-3 py-2 text-xs">
-                    {z.moisture.start === null ? (
+                    {_tx(z.moisture.start === null ? (
                       'no data'
                     ) : (
                       <>
                         {num(z.moisture.start, 0)}% → {num(z.moisture.end, 0)}% <Badge tone={z.moisture.trend === 'falling' ? 'orange' : z.moisture.trend === 'rising' ? 'blue' : 'gray'}>{z.moisture.trend}</Badge>
-                        <div className="text-gray-500">
-                          avg {num(z.moisture.avg, 0)}%, range {num(z.moisture.min, 0)}–{num(z.moisture.max, 0)}%
-                        </div>
+                        <div className="text-gray-500">{_t('avg {a}%, range {b}–{c}%', { a: _v(num(z.moisture.avg, 0)), b: _v(num(z.moisture.min, 0)), c: _v(num(z.moisture.max, 0)) })}</div>
                       </>
-                    )}
+                    ))}
                   </td>
                   <td className="num px-3 py-2 text-right">
                     {z.faults}
-                    {z.unresolved_faults > 0 && <div className="text-xs text-red-600">{z.unresolved_faults} open</div>}
+                    {_tx(z.unresolved_faults > 0 && <div className="text-xs text-red-600">{_t('{a} open', { a: _v(z.unresolved_faults) })}</div>)}
                   </td>
-                  <td className="max-w-md px-3 py-2 text-xs text-gray-700">{z.summary}</td>
+                  <td className="max-w-md px-3 py-2 text-xs text-gray-700">{_tx(z.summary)}</td>
                 </tr>
               ))}
             </tbody>
@@ -140,37 +137,35 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={`Alerts in this period (${r.alerts.total})`} subtitle={`${r.alerts.by_severity.critical ?? 0} critical, ${r.alerts.by_severity.warning ?? 0} warnings, ${r.alerts.by_severity.info ?? 0} information · ${r.alerts.resolved} resolved`}>
-          {r.alerts.list.length === 0 ? (
-            <p className="text-sm text-gray-500">No alerts.</p>
+          {_tx(r.alerts.list.length === 0 ? (
+            <p className="text-sm text-gray-500">{_t('No alerts.')}</p>
           ) : (
             <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
               {r.alerts.list.slice(0, 100).map((a) => (
                 <li key={a.id} className="flex items-start gap-2 py-1.5 text-sm">
                   <SeverityIcon severity={a.severity} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 flex-1">{a.title}</span>
+                  <span className="min-w-0 flex-1">{_tx(a.title)}</span>
                   <span className="num shrink-0 text-xs text-gray-500">{fmtDateTime(a.created_at)}</span>
                 </li>
               ))}
             </ul>
-          )}
+          ))}
         </Card>
         <Card title="Equipment">
-          <p className="mb-2 text-sm text-gray-700">
-            {r.equipment.faults_detected} faults detected, {r.equipment.faults_resolved} resolved, {r.equipment.faults_unresolved} still open at the end of the period.
-          </p>
-          {r.equipment.devices_with_most_faults.length > 0 && (
+          <p className="mb-2 text-sm text-gray-700">{_t('{a} faults detected, {b} resolved, {c} still open at the end of the period.', { a: _v(r.equipment.faults_detected), b: _v(r.equipment.faults_resolved), c: _v(r.equipment.faults_unresolved) })}</p>
+          {_tx(r.equipment.devices_with_most_faults.length > 0 && (
             <>
-              <div className="mb-1 text-xs font-medium text-gray-500">Devices with the most faults</div>
+              <div className="mb-1 text-xs font-medium text-gray-500">{_t('Devices with the most faults')}</div>
               <ul className="divide-y divide-gray-100">
                 {r.equipment.devices_with_most_faults.map((d) => (
                   <li key={d.device_id} className="flex justify-between py-1 text-sm">
-                    <span>{d.name}</span>
+                    <span>{_tx(d.name)}</span>
                     <span className="num text-gray-600">{d.faults}</span>
                   </li>
                 ))}
               </ul>
             </>
-          )}
+          ))}
         </Card>
       </div>
     </div>
@@ -218,7 +213,7 @@ export default function Reports() {
             ]}
           />
         </Field>
-        {kind === 'custom' && (
+        {_tx(kind === 'custom' && (
           <>
             <Field label="From" className="w-40">
               <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
@@ -227,36 +222,34 @@ export default function Reports() {
               <Input type="date" value={to} min={from} max={isoDate(snap.sim.now)} onChange={(e) => setTo(e.target.value)} />
             </Field>
           </>
-        )}
+        ))}
         <Button variant="primary" icon={<Download className="h-4 w-4" />} onClick={generate} disabled={busy || (kind === 'custom' && (!from || !to || from > to))}>
-          {busy ? 'Generating…' : 'Generate report'}
+          {_tx(busy ? 'Generating…' : 'Generate report')}
         </Button>
       </Card>
 
       <div className="grid gap-4 xl:grid-cols-[18rem_1fr]">
         <Card title="Saved reports" bodyClass="p-0">
-          {!list.data?.length ? (
-            <Empty>No reports yet. Generate one above.</Empty>
+          {_tx(!list.data?.length ? (
+            <Empty>{_t('No reports yet. Generate one above.')}</Empty>
           ) : (
             <ul className="max-h-[70vh] divide-y divide-gray-100 overflow-y-auto">
               {list.data.map((r) => (
                 <li key={r.id}>
                   <button onClick={() => setSelected(r.id)} className={clsx('w-full px-4 py-2 text-left hover:bg-gray-50', selected === r.id && 'bg-brand-50')}>
-                    <div className="text-sm font-medium capitalize">{r.kind} report</div>
-                    <div className="text-xs text-gray-500">{r.title.split('— ')[1]}</div>
-                    <div className="num text-xs text-gray-500">
-                      {litres(r.totals.water_litres)} · generated {fmtDateTime(r.generated_at)}
-                    </div>
+                    <div className="text-sm font-medium capitalize">{_t('{a} report', { a: _v(r.kind) })}</div>
+                    <div className="text-xs text-gray-500">{_t(r.title).split('— ')[1]}</div>
+                    <div className="num text-xs text-gray-500">{_t('{a} · generated {b}', { a: _v(litres(r.totals.water_litres)), b: _v(fmtDateTime(r.generated_at)) })}</div>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
+          ))}
         </Card>
         <div>
-          {!selected ? (
+          {_tx(!selected ? (
             <Card>
-              <Empty icon={<FileText className="h-6 w-6 text-gray-500" />}>Select a saved report or generate a new one.</Empty>
+              <Empty icon={<FileText className="h-6 w-6 text-gray-500" />}>{_t('Select a saved report or generate a new one.')}</Empty>
             </Card>
           ) : current.loading && !current.data ? (
             <div className="h-64 animate-pulse rounded-lg bg-gray-100" />
@@ -270,9 +263,9 @@ export default function Reports() {
             />
           ) : (
             <Card>
-              <Empty>{current.error ?? 'Report not found.'}</Empty>
+              <Empty>{_tx(current.error ?? 'Report not found.')}</Empty>
             </Card>
-          )}
+          ))}
         </div>
       </div>
     </div>

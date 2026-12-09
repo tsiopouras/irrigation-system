@@ -14,6 +14,7 @@ interface Pattern {
   re: RegExp
   names: string[]
   out: string
+  short: boolean // little fixed text: only accept short captured values
 }
 
 const PLACEHOLDER = /\{(\w+)\}/g
@@ -27,16 +28,16 @@ function compile(entries: Record<string, string>): Pattern[] {
     let last = 0
     for (const m of src.matchAll(PLACEHOLDER)) {
       re += escape(src.slice(last, m.index))
-      re += '([\\s\\S]+?)'
+      re += '((?:(?!\\. )[\\s\\S])+?)' // a placeholder never spans a sentence boundary
       names.push(m[1])
       last = (m.index ?? 0) + m[0].length
     }
     re += escape(src.slice(last))
-    out.push({ re: new RegExp(`^${re}$`), names, out: dst })
+    const literal = src.replace(PLACEHOLDER, '').trim().length
+    out.push({ re: new RegExp(`^${re}$`), names, out: dst, short: literal < 8, literal } as Pattern & { literal: number })
   }
   // Most specific first: more literal text means a better match.
-  const literal = (p: Pattern) => p.re.source.replace(/\(\[\\s\\S\]\+\?\)/g, '').length
-  return out.sort((a, b) => literal(b) - literal(a))
+  return out.sort((a, b) => (b as Pattern & { literal: number }).literal - (a as Pattern & { literal: number }).literal)
 }
 
 let patterns: Pattern[] | null = null
@@ -58,24 +59,48 @@ function translate(core: string, depth: number): string | null {
   for (const p of patterns) {
     const m = p.re.exec(core)
     if (!m) continue
+    if (p.short && m.slice(1).some((v) => v.length > 32 || v.includes('; '))) continue
     const values: Record<string, string> = {}
     p.names.forEach((n, i) => (values[n] = el(m[i + 1], depth + 1)))
     return p.out.replace(PLACEHOLDER, (_, n: string) => values[n] ?? `{${n}}`)
   }
+  // Texts joined from several sentences: translate sentence by sentence.
+  const parts = core.split(/(?<=[.!?])\s+(?=[A-Z0-9])/)
+  if (parts.length > 1) {
+    let any = false
+    const out = parts.map((p) => {
+      const r = translate(p, depth + 1)
+      if (r !== null) any = true
+      return r ?? p
+    })
+    if (any) return out.join(' ')
+    return null
+  }
+  // Short lists of names: "South Field, Greenhouse A" (all items must be known).
+  if (core.includes(', ') && !/[.;:]/.test(core)) {
+    const done = core.split(', ').map((p) => (HAS_LETTER.test(p) ? translate(p, depth + 1) : p))
+    if (done.every((x) => x !== null)) return done.join(', ')
+  }
   return null
 }
 
+const MONTHS: Record<string, string> = { Jan: 'Ιαν', Feb: 'Φεβ', Mar: 'Μαρ', Apr: 'Απρ', May: 'Μαΐ', Jun: 'Ιουν', Jul: 'Ιουλ', Aug: 'Αυγ', Sep: 'Σεπ', Oct: 'Οκτ', Nov: 'Νοε', Dec: 'Δεκ' }
+/** Server-formatted dates ("09 Dec 11:47", "09 Dec 2026") use English month names. */
+const fixDates = (s: string) => s.replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, d: string, m: string) => `${d} ${MONTHS[m]}`)
+
 function el(s: string, depth = 0): string {
-  if (!HAS_LETTER.test(s) || HAS_GREEK.test(s)) return s
+  if (!HAS_LETTER.test(s)) return s
   const hit = cache.get(s)
   if (hit !== undefined) return hit
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s)!
   const done = translate(m[2], depth)
   if (done === null) {
-    if (depth === 0) (window.__i18nMissing ??= new Set()).add(m[2])
+    const dated = fixDates(m[2])
+    if (dated !== m[2]) return m[1] + dated + m[3]
+    if (depth === 0 && !HAS_GREEK.test(m[2]) && !/^\{\w+\}$/.test(m[2])) (window.__i18nMissing ??= new Set()).add(m[2])
     return s
   }
-  const res = m[1] + done + m[3]
+  const res = m[1] + fixDates(done) + m[3]
   cache.set(s, res)
   return res
 }

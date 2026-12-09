@@ -15,9 +15,11 @@ import {
 } from 'recharts'
 import { api } from '../lib/api'
 import { fmtDateTime, fmtDay, fmtTime } from '../lib/format'
+import { locale, t } from '../lib/i18n'
 import { usePrefs } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import { Segmented } from './ui'
+import { tx as _tx } from '../lib/i18n'
 
 export type Range = '1h' | '24h' | '7d' | '30d'
 export const RANGE_OPTIONS: { value: Range; label: string }[] = [
@@ -123,10 +125,11 @@ export function TimeChart({ data, series, range, height = 240, yDomain, yRightDo
   const c = dark
     ? { grid: '#26302c', axis: '#3b4642', tick: '#9ba7a1', tipBg: '#161b19', tipBorder: '#3b4642', tipText: '#f1f4f2', band: '#24503a' }
     : { grid: '#eef0f2', axis: '#d1d5db', tick: '#6b7280', tipBg: '#ffffff', tipBorder: '#e5e7eb', tipText: '#111827', band: '' }
+  series = series.map((s) => ({ ...s, name: t(s.name) }))
   if (!data.length) {
     return (
       <div className="flex items-center justify-center text-sm text-gray-500" style={{ height }}>
-        {empty ?? 'No data recorded for this period yet.'}
+        {_tx(empty ?? 'No data recorded for this period yet.')}
       </div>
     )
   }
@@ -138,18 +141,18 @@ export function TimeChart({ data, series, range, height = 240, yDomain, yRightDo
         <CartesianGrid stroke={c.grid} vertical={false} />
         <XAxis dataKey="ts" tickFormatter={tick} tick={{ fontSize: 11, fill: c.tick }} minTickGap={36} stroke={c.axis} />
         <YAxis yAxisId="left" domain={yDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: c.tick }} stroke={c.axis} width={unit ? 52 : 44} unit={unit} tickFormatter={compactTick} />
-        {hasRight && <YAxis yAxisId="right" orientation="right" domain={yRightDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: c.tick }} stroke={c.axis} width={40} tickFormatter={compactTick} />}
+        {_tx(hasRight && <YAxis yAxisId="right" orientation="right" domain={yRightDomain ?? ['auto', 'auto']} tick={{ fontSize: 11, fill: c.tick }} stroke={c.axis} width={40} tickFormatter={compactTick} />)}
         {bands?.map((b, i) => (
           <ReferenceArea key={i} yAxisId="left" y1={b.y1} y2={b.y2} fill={c.band || b.color} fillOpacity={0.35} ifOverflow="hidden" />
         ))}
         {refLines?.map((r, i) => (
-          <ReferenceLine key={i} yAxisId="left" y={r.y} stroke={r.color} strokeDasharray="4 3" label={{ value: r.label, fontSize: 10, fill: r.color, position: 'insideTopRight' }} />
+          <ReferenceLine key={i} yAxisId="left" y={r.y} stroke={r.color} strokeDasharray="4 3" label={{ value: t(r.label), fontSize: 10, fill: r.color, position: 'insideTopRight' }} />
         ))}
         <Tooltip
           labelFormatter={(ts) => fmtDateTime(Number(ts))}
           formatter={(v, name) => {
             const s = series.find((x) => x.name === name)
-            return [typeof v === 'number' ? `${v.toLocaleString('en-GB', { maximumFractionDigits: 2 })}${s?.unit ? ' ' + s.unit : ''}` : String(v), name]
+            return [typeof v === 'number' ? `${v.toLocaleString(locale(), { maximumFractionDigits: 2 })}${s?.unit ? ' ' + s.unit : ''}` : String(v), name]
           }}
           contentStyle={{ fontSize: 12, borderRadius: 6, borderColor: c.tipBorder, background: c.tipBg, color: c.tipText }}
           labelStyle={{ color: c.tipText }}

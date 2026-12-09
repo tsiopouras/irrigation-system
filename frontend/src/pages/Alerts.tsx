@@ -6,6 +6,7 @@ import { Card, Empty, Field, Input, PageHeader, Segmented, Select, Stat } from '
 import { dayStartInTz, isoDate } from '../lib/format'
 import { useSnap } from '../lib/store'
 import type { Alert } from '../lib/types'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 type StatusFilter = 'open' | 'active' | 'acknowledged' | 'resolved' | 'all'
 
@@ -61,19 +62,19 @@ export default function Alerts() {
           />
           <div className="relative">
             <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
-            <Input className="w-48 pl-7" placeholder="Search text or device ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search alerts" />
+            <Input className="w-48 pl-7" placeholder={_t('Search text or device ID')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={_t('Search alerts')} />
           </div>
-          <Select className="w-auto" value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Severity">
-            <option value="all">All severities</option>
-            <option value="critical">Critical</option>
-            <option value="warning">Warning</option>
-            <option value="info">Information</option>
+          <Select className="w-auto" value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label={_t('Severity')}>
+            <option value="all">{_t('All severities')}</option>
+            <option value="critical">{_t('Critical')}</option>
+            <option value="warning">{_t('Warning')}</option>
+            <option value="info">{_t('Information')}</option>
           </Select>
-          <Select className="w-auto" value={zone} onChange={(e) => setZone(e.target.value)} aria-label="Zone">
-            <option value="all">All zones</option>
+          <Select className="w-auto" value={zone} onChange={(e) => setZone(e.target.value)} aria-label={_t('Zone')}>
+            <option value="all">{_t('All zones')}</option>
             {snap.zones.map((z) => (
               <option key={z.id} value={z.id}>
-                {z.name}
+                {_tx(z.name)}
               </option>
             ))}
           </Select>
@@ -83,7 +84,7 @@ export default function Alerts() {
           <Field label="To" className="w-36">
             <Input type="date" value={to} max={isoDate(snap.sim.now)} onChange={(e) => setTo(e.target.value)} />
           </Field>
-          {(severity !== 'all' || zone !== 'all' || q || from || to) && (
+          {_tx((severity !== 'all' || zone !== 'all' || q || from || to) && (
             <button
               className="pb-2 text-xs font-medium text-water-700 hover:underline"
               onClick={() => {
@@ -94,29 +95,27 @@ export default function Alerts() {
                 setTo('')
               }}
             >
-              Clear filters
+              {_t('Clear filters')}
             </button>
-          )}
+          ))}
         </div>
       </Card>
 
-      {loading && !data ? (
+      {_tx(loading && !data ? (
         <div className="h-40 animate-pulse rounded-lg bg-gray-100" />
       ) : alerts.length === 0 ? (
         <Card>
-          <Empty icon={<BellOff className="h-6 w-6 text-gray-500" />}>{status === 'open' ? 'No open alerts. Everything is running normally.' : 'No alerts match these filters.'}</Empty>
+          <Empty icon={<BellOff className="h-6 w-6 text-gray-500" />}>{_tx(status === 'open' ? 'No open alerts. Everything is running normally.' : 'No alerts match these filters.')}</Empty>
         </Card>
       ) : (
         <div className="space-y-2">
-          <p className="text-xs text-gray-500">
-            {alerts.length} alert{alerts.length !== 1 && 's'}
-            {alerts.length >= 300 && ' (showing the most recent 300)'}
-          </p>
+          <p className="text-xs text-gray-500">{_t(alerts.length === 1 ? '{n} alert' : '{n} alerts', { n: alerts.length })}
+            {alerts.length >= 300 && _t(' (showing the most recent 300)')}</p>
           {alerts.map((a) => (
             <AlertItem key={a.id} alert={snap.alerts.find((x) => x.id === a.id) ?? a} />
           ))}
         </div>
-      )}
+      ))}
     </div>
   )
 }

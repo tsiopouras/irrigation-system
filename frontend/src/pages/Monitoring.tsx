@@ -7,6 +7,7 @@ import { Card, HealthBadge, Input, PageHeader, Select, Stat } from '../component
 import { ago, deviceReading, litres, num, TYPE_LABEL } from '../lib/format'
 import { useSnap, useStore } from '../lib/store'
 import type { DeviceType, Health } from '../lib/types'
+import { t as _t, tx as _tx } from '../lib/i18n'
 
 type Pts = { points: Record<string, number>[] }
 
@@ -91,12 +92,12 @@ export default function Monitoring() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ZoneMetricChart metric="soil_moisture" title="Soil moisture" unit="%" range={range} />
+        <ZoneMetricChart metric="soil_moisture" title={_t('Soil moisture')} unit="%" range={range} />
         <UsageChart range={range} />
-        <ZoneMetricChart metric="temperature" title="Temperature" unit="°C" range={range} />
-        <ZoneMetricChart metric="humidity" title="Air humidity" unit="%" range={range} />
-        <DeviceMetricChart ids={pressureIds} metric="pressure" title="Water pressure" unit="bar" range={range} subtitle="Pressure sensors on the main lines" />
-        <DeviceMetricChart ids={flowIds} metric="flow" title="Flow meters" unit="L/min" range={range} subtitle="Flow measured on each circuit" />
+        <ZoneMetricChart metric="temperature" title={_t('Temperature')} unit="°C" range={range} />
+        <ZoneMetricChart metric="humidity" title={_t('Air humidity')} unit="%" range={range} />
+        <DeviceMetricChart ids={pressureIds} metric="pressure" title={_t('Water pressure')} unit="bar" range={range} subtitle="Pressure sensors on the main lines" />
+        <DeviceMetricChart ids={flowIds} metric="flow" title={_t('Flow meters')} unit="L/min" range={range} subtitle="Flow measured on each circuit" />
       </div>
 
       <Card
@@ -107,30 +108,30 @@ export default function Monitoring() {
           <div className="flex flex-wrap gap-2">
             <div className="relative">
               <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
-              <Input className="w-40 pl-7" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input className="w-40 pl-7" placeholder={_t('Search')} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-            <Select className="w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Sensor type">
-              <option value="all">All types</option>
+            <Select className="w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label={_t('Sensor type')}>
+              <option value="all">{_t('All types')}</option>
               {[...SENSOR_TYPES, 'weather_station' as DeviceType].map((t) => (
                 <option key={t} value={t}>
                   {TYPE_LABEL[t]}
                 </option>
               ))}
             </Select>
-            <Select className="w-auto" value={zone} onChange={(e) => setZone(e.target.value)} aria-label="Zone">
-              <option value="all">All zones</option>
+            <Select className="w-auto" value={zone} onChange={(e) => setZone(e.target.value)} aria-label={_t('Zone')}>
+              <option value="all">{_t('All zones')}</option>
               {snap.zones.map((z) => (
                 <option key={z.id} value={z.id}>
-                  {z.name}
+                  {_tx(z.name)}
                 </option>
               ))}
-              <option value="none">Not in a zone</option>
+              <option value="none">{_t('Not in a zone')}</option>
             </Select>
-            <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-              <option value="all">Any status</option>
+            <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label={_t('Status')}>
+              <option value="all">{_t('Any status')}</option>
               {(['ok', 'warning', 'critical', 'offline'] as Health[]).map((s) => (
                 <option key={s} value={s}>
-                  {s === 'ok' ? 'Normal' : s[0].toUpperCase() + s.slice(1)}
+                  {_tx(s === 'ok' ? 'Normal' : s[0].toUpperCase() + s.slice(1))}
                 </option>
               ))}
             </Select>
@@ -141,13 +142,13 @@ export default function Monitoring() {
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
               <tr>
-                <th className="px-4 py-2">Sensor</th>
-                <th className="px-3 py-2">Location</th>
-                <th className="px-3 py-2 text-right">Reading</th>
-                <th className="px-3 py-2">Normal range</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Last data</th>
-                <th className="px-3 py-2">Battery</th>
+                <th className="px-4 py-2">{_t('Sensor')}</th>
+                <th className="px-3 py-2">{_t('Location')}</th>
+                <th className="px-3 py-2 text-right">{_t('Reading')}</th>
+                <th className="px-3 py-2">{_t('Normal range')}</th>
+                <th className="px-3 py-2">{_t('Status')}</th>
+                <th className="px-3 py-2">{_t('Last data')}</th>
+                <th className="px-3 py-2">{_t('Battery')}</th>
                 <th className="px-3 py-2"></th>
               </tr>
             </thead>
@@ -167,34 +168,34 @@ export default function Monitoring() {
                       </div>
                     </td>
                     <td className="px-3 py-2">
-                      <div>{z?.name ?? '—'}</div>
-                      <div className="max-w-56 truncate text-xs text-gray-500">{d.install_location}</div>
+                      <div>{_tx(z?.name ?? '—')}</div>
+                      <div className="max-w-56 truncate text-xs text-gray-500">{_tx(d.install_location)}</div>
                     </td>
                     <td className={clsx('num px-3 py-2 text-right font-medium', d.runtime.status === 'critical' ? 'text-red-600' : d.runtime.status === 'warning' ? 'text-orange-700' : d.runtime.connection === 'offline' ? 'text-gray-500' : 'text-gray-900')}>
                       {deviceReading(d)}
                     </td>
-                    <td className="num px-3 py-2 text-xs text-gray-500">{d.normal_min !== null && d.normal_max !== null ? `${d.normal_min}–${d.normal_max} ${d.unit ?? ''}` : '—'}</td>
+                    <td className="num px-3 py-2 text-xs text-gray-500">{_tx(d.normal_min !== null && d.normal_max !== null ? `${d.normal_min}–${d.normal_max} ${d.unit ?? ''}` : '—')}</td>
                     <td className="px-3 py-2">
                       <HealthBadge status={d.runtime.status} />
-                      {d.runtime.status !== 'ok' && <div className="mt-0.5 max-w-52 truncate text-xs text-gray-500" title={d.runtime.status_text}>{d.runtime.status_text}</div>}
+                      {_tx(d.runtime.status !== 'ok' && <div className="mt-0.5 max-w-52 truncate text-xs text-gray-500" title={_tx(d.runtime.status_text)}>{_tx(d.runtime.status_text)}</div>)}
                     </td>
                     <td className="num px-3 py-2 text-xs text-gray-600">{ago(d.runtime.last_seen, snap.sim.now)}</td>
-                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">mains</span>}</td>
+                    <td className="px-3 py-2 text-xs">{_tx(d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">{_t('mains')}</span>)}</td>
                     <td className="px-3 py-2 text-right">
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-water-700">
-                        <LineChart className="h-3.5 w-3.5" /> History
+                        <LineChart className="h-3.5 w-3.5" />{' '}{_t('History')}
                       </span>
                     </td>
                   </tr>
                 )
               })}
-              {sensors.length === 0 && (
+              {_tx(sensors.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
-                    No sensors match the filters.
+                    {_t('No sensors match the filters.')}
                   </td>
                 </tr>
-              )}
+              ))}
             </tbody>
           </table>
         </div>

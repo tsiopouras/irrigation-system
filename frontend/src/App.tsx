@@ -2,6 +2,8 @@ import { Loader2 } from 'lucide-react'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { t } from './lib/i18n'
+import { usePrefs } from './lib/prefs'
 import { useStore } from './lib/store'
 import Overview from './pages/Overview'
 
@@ -21,27 +23,28 @@ function Loading({ children }: { children?: ReactNode }) {
   return (
     <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-sm text-gray-500">
       <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
-      {children ?? 'Loading…'}
+      {children ?? t('Loading…')}
     </div>
   )
 }
 
 export default function App() {
   const snap = useStore((s) => s.snap)
+  const lang = usePrefs((s) => s.lang)
   if (!snap)
     return (
       <div className="min-h-screen bg-gray-50">
         <Loading>
-          <span>Connecting to the farm server…</span>
+          <span>{t('Connecting to the farm server…')}</span>
           <span className="max-w-sm text-center text-xs text-gray-500">
-            On first start the server generates 30 days of simulated history. This takes about 15 seconds.
+            {t('On first start the server generates 30 days of simulated history. This takes about 15 seconds.')}
           </span>
         </Loading>
       </div>
     )
   return (
     <BrowserRouter>
-      <Routes>
+      <Routes key={lang}>
         <Route element={<Layout />}>
           <Route index element={<Overview />} />
           <Route path="monitoring" element={<Suspense fallback={<Loading />}><Monitoring /></Suspense>} />

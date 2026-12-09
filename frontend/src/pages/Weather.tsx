@@ -5,6 +5,7 @@ import { RecommendationCard } from '../components/feed'
 import { Badge, Card, Empty, PageHeader, SimTag, Stat } from '../components/ui'
 import { fmtDay, fmtTime, num, until } from '../lib/format'
 import { useSnap } from '../lib/store'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export default function Weather() {
   const snap = useSnap()
@@ -26,11 +27,11 @@ export default function Weather() {
         actions={
           <>
             <SimTag />
-            {w.preset !== 'normal' && <Badge tone="orange">Test weather: {w.preset.replace(/_/g, ' ')}</Badge>}
+            {_tx(w.preset !== 'normal' && <Badge tone="orange">{_t('Test weather: {a}', { a: _v(w.preset.replace(/_/g, ' ')) })}</Badge>)}
           </>
         }
       />
-      {!online && <div className="rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm text-gray-700">The weather station is offline. Values below are the last ones received.</div>}
+      {_tx(!online && <div className="rounded-lg border border-gray-300 bg-gray-100 p-3 text-sm text-gray-700">{_t('The weather station is offline. Values below are the last ones received.')}</div>)}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Air temperature" value={num(c.temperature as number, 1)} unit="°C" icon={<Thermometer className="h-4 w-4" />} hint={String(c.condition ?? '')} />
@@ -44,17 +45,14 @@ export default function Weather() {
       <div className={`rounded-lg border p-3 text-sm ${rain.mm >= 1 ? 'border-water-100 bg-water-50 text-water-700' : 'border-gray-200 bg-surface text-gray-700'}`}>
         {rain.mm >= 1 ? (
           <>
-            <b>Rain expected:</b> about {num(rain.mm, 1)} mm in the next 24 hours ({num(rain.probability, 0)}% chance), starting {until(rain.starts_at, snap.sim.now)} ({fmtTime(rain.starts_at)}).
+            <b>{_t('Rain expected:')}</b>{' '}{_t('about {a} mm in the next 24 hours ({b}% chance), starting {c}.', { a: num(rain.mm, 1), b: num(rain.probability, 0), c: `${until(rain.starts_at, snap.sim.now)} (${fmtTime(rain.starts_at)})` })}
           </>
         ) : (
-          <>No significant rain expected in the next 24 hours ({num(rain.probability, 0)}% chance).</>
+          <>{_t('No significant rain expected in the next 24 hours ({a}% chance).', { a: _v(num(rain.probability, 0)) })}</>
         )}{' '}
-        <span className="text-gray-600">
-          Schedules are never changed automatically.{' '}
-          {rainSkips.length
+        <span className="text-gray-600">{_t('Schedules are never changed automatically.{a}{b}', { a: _v(' '), b: _v(rainSkips.length
             ? `${rainSkips.length} schedule${rainSkips.length > 1 ? 's are' : ' is'} set by a user to skip when rain is expected (${rainSkips.map((s) => s.name).join(', ')}).`
-            : 'No schedule is set to skip for rain.'}
-        </span>
+            : 'No schedule is set to skip for rain.') })}</span>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
@@ -75,8 +73,8 @@ export default function Weather() {
             {w.daily.map((d) => (
               <li key={d.date} className="flex items-center gap-3 px-4 py-2 text-sm">
                 <span className="w-24 shrink-0 font-medium">{fmtDay(d.ts)}</span>
-                <span className="min-w-0 flex-1 text-gray-600">{d.condition}</span>
-                <span className="num w-14 shrink-0 text-right text-xs text-water-700">{d.rain_mm >= 0.5 ? `${num(d.rain_mm, 1)} mm` : ''}</span>
+                <span className="min-w-0 flex-1 text-gray-600">{_tx(d.condition)}</span>
+                <span className="num w-14 shrink-0 text-right text-xs text-water-700">{_tx(d.rain_mm >= 0.5 ? `${num(d.rain_mm, 1)} mm` : '')}</span>
                 <span className="num w-20 shrink-0 text-right">
                   {num(d.temp_min, 0)}° / <b>{num(d.temp_max, 0)}°</b>
                 </span>
@@ -101,7 +99,7 @@ export default function Weather() {
           />
         </Card>
         <Card title="Weather-based recommendations" subtitle="Suggestions only. They do not change schedules." bodyClass="space-y-2">
-          {recs.length ? recs.map((r) => <RecommendationCard key={r.id} rec={r} />) : <Empty>No weather-related recommendations right now.</Empty>}
+          {recs.length ? recs.map((r) => <RecommendationCard key={r.id} rec={r} />) : <Empty>{_t('No weather-related recommendations right now.')}</Empty>}
         </Card>
       </div>
     </div>

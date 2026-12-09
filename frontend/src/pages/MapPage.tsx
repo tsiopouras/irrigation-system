@@ -14,6 +14,7 @@ import { usePrefs } from '../lib/prefs'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
 import type { Device, DeviceType, Health, Zone } from '../lib/types'
 import { ZoneStatusBadge } from './Overview'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 type LayerKey = 'zones' | 'pipes' | 'valves' | 'sensors' | 'water' | 'infra' | 'alerts'
 const LAYERS: { key: LayerKey; label: string }[] = [
@@ -177,34 +178,34 @@ export default function MapPage() {
       {/* Zone list */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-gray-200 bg-surface xl:flex">
         <div className="border-b border-gray-100 px-3 py-2.5">
-          <h1 className="text-sm font-semibold">Farm map</h1>
-          <p className="text-xs text-gray-500">Schematic layout on a local grid (metres). Not GPS surveyed.</p>
+          <h1 className="text-sm font-semibold">{_t('Farm map')}</h1>
+          <p className="text-xs text-gray-500">{_t('Schematic layout on a local grid (metres). Not GPS surveyed.')}</p>
         </div>
         <ul className="flex-1 divide-y divide-gray-100 overflow-y-auto">
           {snap.zones.map((z) => (
             <li key={z.id}>
               <button onClick={() => setSel({ kind: 'zone', id: z.id })} className={clsx('w-full px-3 py-2 text-left hover:bg-gray-50', sel?.id === z.id && 'bg-brand-50')}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium">{z.name}</span>
+                  <span className="truncate text-sm font-medium">{_tx(z.name)}</span>
                   <HealthBadge status={z.metrics.health} />
                 </div>
                 <div className="mt-0.5 flex items-center justify-between text-xs text-gray-500">
-                  <span>{z.crop_name}</span>
+                  <span>{_tx(z.crop_name)}</span>
                   <span className="num">
-                    {num(z.metrics.moisture, 0)}% · {z.metrics.status === 'irrigating' ? <span className="text-water-700">irrigating</span> : z.runtime.paused ? 'paused' : 'idle'}
+                    {num(z.metrics.moisture, 0)}% · {_tx(z.metrics.status === 'irrigating' ? <span className="text-water-700">{_t('irrigating')}</span> : z.runtime.paused ? 'paused' : 'idle')}
                   </span>
                 </div>
               </button>
             </li>
           ))}
         </ul>
-        {canEdit && (
+        {_tx(canEdit && (
           <div className="border-t border-gray-100 p-3">
             <Button variant="primary" size="sm" className="w-full" icon={<Plus className="h-4 w-4" />} onClick={() => { setSel(null); setDraw({ target: 'new', points: [] }) }} disabled={!!draw}>
-              Draw new zone
+              {_t('Draw new zone')}
             </Button>
           </div>
-        )}
+        ))}
       </aside>
 
       {/* Map */}
@@ -224,9 +225,9 @@ export default function MapPage() {
           <ZoomControl position="bottomleft" />
           <ClickCapture onClick={onMapClick} />
           <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: dark ? '#3b4642' : '#9ca3af', weight: 1, fillColor: dark ? '#121714' : '#f7f8f4', fillOpacity: 1, interactive: false }} />
-          {snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />}
+          {_tx(snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />)}
 
-          {layers.zones &&
+          {_tx(layers.zones &&
             snap.zones.map((z) => (
               <Polygon
                 key={z.id + z.polygon.join()}
@@ -236,12 +237,12 @@ export default function MapPage() {
                 interactive={!draw}
               >
                 <Tooltip permanent direction="center" className="zone-label">
-                  {z.name} · {num(z.metrics.moisture, 0)}%
+                  {_tx(z.name)} · {num(z.metrics.moisture, 0)}%
                 </Tooltip>
               </Polygon>
-            ))}
+            )))}
 
-          {layers.pipes &&
+          {_tx(layers.pipes &&
             snap.pipes.map((p) => {
               const flowing = circuitFlowing(p.circuit) && (p.kind === 'main' || zoneOfPipe(p.circuit, p.path))
               return (
@@ -251,7 +252,7 @@ export default function MapPage() {
                   pathOptions={{ color: flowing ? '#1f6f9f' : '#94a3b8', weight: p.kind === 'main' ? 4 : 2.5, dashArray: flowing ? '8 4' : undefined, className: flowing ? 'irrigating-path' : undefined, interactive: false }}
                 />
               )
-            })}
+            }))}
 
           {visibleDevices.map((d) => (
             <Marker
@@ -269,22 +270,22 @@ export default function MapPage() {
             >
               <Tooltip direction="top" offset={[0, -10]}>
                 <div className="text-xs">
-                  <div className="font-semibold">{d.name}</div>
+                  <div className="font-semibold">{_tx(d.name)}</div>
                   <div>{deviceReading(d)}</div>
-                  {d.runtime.status !== 'ok' && <div style={{ color: toneOf(d.runtime.status).hex }}>{d.runtime.status_text}</div>}
+                  {_tx(d.runtime.status !== 'ok' && <div style={{ color: toneOf(d.runtime.status).hex }}>{_tx(d.runtime.status_text)}</div>)}
                 </div>
               </Tooltip>
             </Marker>
           ))}
 
-          {draw && draw.points.length > 0 && (
+          {_tx(draw && draw.points.length > 0 && (
             <>
               <Polyline positions={[...draw.points, ...(draw.points.length > 2 ? [draw.points[0]] : [])].map(([x, y]) => ll(x, y))} pathOptions={{ color: '#f59e0b', weight: 2.5, dashArray: '6 4' }} />
               {draw.points.map(([x, y], i) => (
                 <Marker key={i} position={ll(x, y)} icon={L.divIcon({ html: '<div style="width:10px;height:10px;border-radius:50%;background:#f59e0b;border:2px solid #fff"></div>', className: 'map-marker', iconSize: [10, 10], iconAnchor: [5, 5] })} />
               ))}
             </>
-          )}
+          ))}
         </MapContainer>
 
         {/* Toolbar */}
@@ -292,94 +293,92 @@ export default function MapPage() {
           <div className="pointer-events-auto flex flex-wrap gap-2">
             <div className="relative">
               <Button size="sm" icon={<Layers className="h-4 w-4" />} onClick={() => setShowLayers(!showLayers)}>
-                Layers
+                {_t('Layers')}
               </Button>
-              {showLayers && (
+              {_tx(showLayers && (
                 <div className="absolute top-full left-0 mt-1 w-48 rounded-md border border-gray-200 bg-surface p-2 shadow-lg">
                   {LAYERS.map((l) => (
                     <label key={l.key} className="flex items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-gray-50">
                       <input type="checkbox" checked={layers[l.key]} onChange={(e) => setLayers({ ...layers, [l.key]: e.target.checked })} className="accent-brand-700" />
-                      {l.label}
+                      {_tx(l.label)}
                     </label>
                   ))}
                 </div>
-              )}
+              ))}
             </div>
-            {canEdit && !draw && (
+            {_tx(canEdit && !draw && (
               <>
                 <Button size="sm" variant={editLayout ? 'primary' : 'secondary'} icon={<Move className="h-4 w-4" />} onClick={() => setEditLayout(!editLayout)}>
-                  {editLayout ? 'Done moving' : 'Move devices'}
+                  {_tx(editLayout ? 'Done moving' : 'Move devices')}
                 </Button>
                 <Button size="sm" className="xl:hidden" icon={<Plus className="h-4 w-4" />} onClick={() => { setSel(null); setDraw({ target: 'new', points: [] }) }}>
-                  New zone
+                  {_t('New zone')}
                 </Button>
               </>
-            )}
+            ))}
           </div>
-          <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">Schematic, simulated layout · 1 grid unit = 1 m</span>
+          <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">{_t('Schematic, simulated layout · 1 grid unit = 1 m')}</span>
         </div>
 
-        {editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-white">Drag a marker to its installed position. Changes are saved immediately.</div>}
+        {_tx(editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-white">{_t('Drag a marker to its installed position. Changes are saved immediately.')}</div>)}
 
-        {draw && (
+        {_tx(draw && (
           <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(34rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-surface p-2.5 shadow-lg">
             <PenLine className="h-4 w-4 text-amber-600" />
-            <span className="flex-1 text-sm">
-              {draw.target === 'new' ? 'New zone' : `Redraw ${snap.zones.find((z) => z.id === draw.target)?.name}`}: click the map to add corner points ({draw.points.length} so far, at least 3).
-            </span>
+            <span className="flex-1 text-sm">{_t('{a}: click the map to add corner points ({b} so far, at least 3).', { a: _v(draw.target === 'new' ? 'New zone' : `Redraw ${snap.zones.find((z) => z.id === draw.target)?.name}`), b: _v(draw.points.length) })}</span>
             <Button size="sm" variant="ghost" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDraw({ ...draw, points: draw.points.slice(0, -1) })} disabled={!draw.points.length}>
-              Undo
+              {_t('Undo')}
             </Button>
             <Button size="sm" icon={<X className="h-4 w-4" />} onClick={() => setDraw(null)}>
-              Cancel
+              {_t('Cancel')}
             </Button>
             <Button size="sm" variant="primary" icon={<Check className="h-4 w-4" />} onClick={finishDraw} disabled={draw.points.length < 3}>
-              Finish
+              {_t('Finish')}
             </Button>
           </div>
-        )}
+        ))}
 
         {/* Legend */}
         <div className="absolute right-2 bottom-2 z-[400] hidden rounded-md border border-gray-200 bg-surface/95 p-2 text-[11px] text-gray-600 shadow-sm md:block">
-          <div className="mb-1 font-semibold text-gray-800">Legend</div>
+          <div className="mb-1 font-semibold text-gray-800">{_t('Legend')}</div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-            <span><b>V</b> valve (blue = open)</span>
-            <span><b>M</b> soil moisture</span>
-            <span><b>T</b>/<b>H</b> temp / humidity</span>
-            <span><b>F</b>/<b>P</b> flow / pressure</span>
-            <span><span style={{ color: '#2f7a4a' }}>■</span> normal</span>
-            <span><span style={{ color: '#ea7a0c' }}>■</span> warning</span>
-            <span><span style={{ color: '#dc2626' }}>■</span> critical</span>
-            <span><span style={{ color: '#2b87bd' }}>■</span> irrigating</span>
+            <span><b>{_t('V')}</b>{' '}{_t('valve (blue = open)')}</span>
+            <span><b>{_t('M')}</b>{' '}{_t('soil moisture')}</span>
+            <span><b>{_t('T')}</b>/<b>{_t('H')}</b>{' '}{_t('temp / humidity')}</span>
+            <span><b>{_t('F')}</b>/<b>{_t('P')}</b>{' '}{_t('flow / pressure')}</span>
+            <span><span style={{ color: '#2f7a4a' }}>■</span>{' '}{_t('normal')}</span>
+            <span><span style={{ color: '#ea7a0c' }}>■</span>{' '}{_t('warning')}</span>
+            <span><span style={{ color: '#dc2626' }}>■</span>{' '}{_t('critical')}</span>
+            <span><span style={{ color: '#2b87bd' }}>■</span>{' '}{_t('irrigating')}</span>
           </div>
         </div>
       </div>
 
       {/* Detail panel */}
-      {(selZone || selDevice) && (
+      {_tx((selZone || selDevice) && (
         <aside className="max-h-[55%] shrink-0 overflow-y-auto border-t border-gray-200 bg-surface lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-surface px-4 py-2.5">
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold">{selZone?.name ?? selDevice?.name}</div>
-              <div className="text-xs text-gray-500">{selZone ? `${selZone.crop_name} · ${num(selZone.area_ha, 2)} ha` : selDevice && `${selDevice.id} · ${TYPE_LABEL[selDevice.type]}`}</div>
+              <div className="truncate text-sm font-semibold">{_tx(selZone?.name ?? selDevice?.name)}</div>
+              <div className="text-xs text-gray-500">{_tx(selZone ? `${selZone.crop_name} · ${num(selZone.area_ha, 2)} ha` : selDevice && `${selDevice.id} · ${TYPE_LABEL[selDevice.type]}`)}</div>
             </div>
-            <button onClick={() => setSel(null)} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Close panel">
+            <button onClick={() => setSel(null)} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label={_t('Close panel')}>
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="p-4">
-            {selZone && <ZonePanel zone={selZone} onRedraw={() => { setDraw({ target: selZone.id, points: [] }); }} onDeleted={() => setSel(null)} onSelectDevice={(id) => setSel({ kind: 'device', id })} />}
-            {selDevice && (
+            {_tx(selZone && <ZonePanel zone={selZone} onRedraw={() => { setDraw({ target: selZone.id, points: [] }); }} onDeleted={() => setSel(null)} onSelectDevice={(id) => setSel({ kind: 'device', id })} />)}
+            {_tx(selDevice && (
               <div className="space-y-4">
                 {canEdit && <AssignZone device={selDevice} />}
                 <DeviceDetailBody device={selDevice} compact />
               </div>
-            )}
+            ))}
           </div>
         </aside>
-      )}
+      ))}
 
-      {newZonePoly && <ZoneFormModal open polygon={newZonePoly} onClose={() => setNewZonePoly(null)} onSaved={(z) => setSel({ kind: 'zone', id: z.id })} />}
+      {_tx(newZonePoly && <ZoneFormModal open polygon={newZonePoly} onClose={() => setNewZonePoly(null)} onSaved={(z) => setSel({ kind: 'zone', id: z.id })} />)}
     </div>
   )
 }
@@ -390,12 +389,12 @@ function AssignZone({ device }: { device: Device }) {
     runAction(() => api.put(`/api/devices/${device.id}`, zid ? { zone_id: zid } : { clear_zone: true }), { success: zid ? 'Device assigned to zone' : 'Device unassigned' })
   return (
     <label className="flex items-center gap-2 text-sm">
-      <span className="shrink-0 text-gray-600">Zone</span>
+      <span className="shrink-0 text-gray-600">{_t('Zone')}</span>
       <Select value={device.zone_id ?? ''} onChange={(e) => change(e.target.value)}>
-        <option value="">Not assigned (shared equipment)</option>
+        <option value="">{_t('Not assigned (shared equipment)')}</option>
         {snap.zones.map((z) => (
           <option key={z.id} value={z.id}>
-            {z.name}
+            {_tx(z.name)}
           </option>
         ))}
       </Select>
@@ -422,10 +421,10 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
         <ZoneStatusBadge zone={zone} />
         <SimTag />
       </div>
-      {m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', toneOf(m.health).bg, toneOf(m.health).text)}>{m.health_text}</p>}
+      {_tx(m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', toneOf(m.health).bg, toneOf(m.health).text)}>{_tx(m.health_text)}</p>)}
       <div>
         <div className="mb-1 flex justify-between text-xs text-gray-500">
-          <span>Soil moisture</span>
+          <span>{_t('Soil moisture')}</span>
           <span className="num text-base font-semibold text-gray-900">{num(m.moisture, 0)}%</span>
         </div>
         <MoistureBar value={m.moisture} th={zone.thresholds_effective} />
@@ -442,20 +441,20 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
         ]}
       />
       <ZoneButtons zone={zone} compact />
-      {alerts.length > 0 && (
+      {_tx(alerts.length > 0 && (
         <div>
-          <div className="mb-1 text-xs font-medium text-gray-500">Active alerts</div>
+          <div className="mb-1 text-xs font-medium text-gray-500">{_t('Active alerts')}</div>
           <ul className="space-y-1">
             {alerts.map((a) => (
               <li key={a.id} className={clsx('rounded px-2 py-1 text-xs', a.severity === 'critical' ? 'bg-red-50 text-red-700' : a.severity === 'warning' ? 'bg-orange-50 text-orange-700' : 'bg-gray-50 text-gray-700')}>
-                {a.title}
+                {_tx(a.title)}
               </li>
             ))}
           </ul>
         </div>
-      )}
+      ))}
       <div>
-        <div className="mb-1 text-xs font-medium text-gray-500">Equipment in this zone ({devices.length})</div>
+        <div className="mb-1 text-xs font-medium text-gray-500">{_t('Equipment in this zone ({a})', { a: _v(devices.length) })}</div>
         <div className="flex flex-wrap gap-1">
           {devices.map((d) => (
             <button key={d.id} onClick={() => onSelectDevice(d.id)} className="inline-flex items-center gap-1 rounded border border-gray-200 px-1.5 py-0.5 text-xs hover:bg-gray-50">
@@ -467,23 +466,23 @@ function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; 
       </div>
       <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
         <Link to={`/zones/${zone.id}`} className="text-sm font-medium text-water-700 hover:underline">
-          Open zone page →
+          {_t('Open zone page →')}
         </Link>
       </div>
-      {canEdit && (
+      {_tx(canEdit && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setEditing(true)}>
-            Edit settings
+            {_t('Edit settings')}
           </Button>
           <Button size="sm" icon={<PenLine className="h-3.5 w-3.5" />} onClick={onRedraw}>
-            Redraw boundary
+            {_t('Redraw boundary')}
           </Button>
           <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove}>
-            Delete
+            {_t('Delete')}
           </Button>
         </div>
-      )}
-      {zone.user_created && <Badge>Created by a user</Badge>}
+      ))}
+      {zone.user_created && <Badge>{_t('Created by a user')}</Badge>}
       {editing && <ZoneFormModal open zone={zone} onClose={() => setEditing(false)} />}
     </div>
   )

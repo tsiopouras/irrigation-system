@@ -11,7 +11,7 @@ function fmt(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = locale() + tz() + JSON.stringify(opts)
   let f = cache.get(key)
   if (!f) {
-    f = new Intl.DateTimeFormat(locale(), { ...opts, timeZone: tz() })
+    f = new Intl.DateTimeFormat(locale(), { ...opts, timeZone: tz(), ...(opts.hour ? { hourCycle: 'h23' as const } : {}) })
     cache.set(key, f)
   }
   return f

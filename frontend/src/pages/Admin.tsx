@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { deviceReading, fmtClock, num } from '../lib/format'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
 import type { Device, Severity } from '../lib/types'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 interface Catalog {
   scenarios: { id: string; title: string; description: string }[]
@@ -93,19 +94,19 @@ function SimControls({ speeds }: { speeds: number[] }) {
     <Section title="Simulation controls" subtitle="The clock that drives every simulated device, schedule and alert">
       <div className="flex flex-wrap items-center gap-3">
         <div className="num rounded-md bg-gray-50 px-3 py-1.5 text-sm">
-          <div className="text-xs text-gray-500">Simulation time</div>
+          <div className="text-xs text-gray-500">{_t('Simulation time')}</div>
           <div className="font-semibold">{fmtClock(sim.now)}</div>
         </div>
-        <Badge tone={sim.running ? 'green' : 'orange'}>{sim.running ? `Running at ${sim.speed}×` : 'Paused'}</Badge>
-        {sim.running ? (
+        <Badge tone={sim.running ? 'green' : 'orange'}>{_tx(sim.running ? `Running at ${sim.speed}×` : 'Paused')}</Badge>
+        {_tx(sim.running ? (
           <Button icon={<Pause className="h-4 w-4" />} onClick={() => post('/api/admin/sim', { action: 'pause' }, 'Simulation paused')}>
-            Pause
+            {_t('Pause')}
           </Button>
         ) : (
           <Button variant="primary" icon={<Play className="h-4 w-4" />} onClick={() => post('/api/admin/sim', { action: 'start' }, 'Simulation running')}>
-            Start
+            {_t('Start')}
           </Button>
-        )}
+        ))}
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field group label="Speed (simulated seconds per real second)">
@@ -128,12 +129,12 @@ function SimControls({ speeds }: { speeds: number[] }) {
       </div>
       <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
         <Button variant="warning" icon={<RotateCcw className="h-4 w-4" />} onClick={reset}>
-          Reset simulation
+          {_t('Reset simulation')}
         </Button>
         <Button icon={<Wrench className="h-4 w-4" />} onClick={() => post('/api/admin/faults/reset', {}, 'All faults cleared')}>
-          Clear all faults
+          {_t('Clear all faults')}
         </Button>
-        <Button onClick={() => post('/api/admin/alert-tests/sensor_reconnected', {}, 'All devices reconnected')}>Reconnect all devices</Button>
+        <Button onClick={() => post('/api/admin/alert-tests/sensor_reconnected', {}, 'All devices reconnected')}>{_t('Reconnect all devices')}</Button>
       </div>
     </Section>
   )
@@ -150,8 +151,8 @@ function Scenarios({ list }: { list: Catalog['scenarios'] }) {
       <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
         {list.map((s) => (
           <button key={s.id} onClick={() => apply(s)} className="rounded-md border border-gray-200 p-2.5 text-left hover:border-brand-500 hover:bg-brand-50/40">
-            <div className="text-sm font-medium text-gray-900">{s.title}</div>
-            <div className="mt-0.5 line-clamp-3 text-xs text-gray-500">{s.description}</div>
+            <div className="text-sm font-medium text-gray-900">{_tx(s.title)}</div>
+            <div className="mt-0.5 line-clamp-3 text-xs text-gray-500">{_tx(s.description)}</div>
           </button>
         ))}
       </div>
@@ -167,14 +168,14 @@ function AlertTests({ list }: { list: Catalog['alert_tests'] }) {
         {groups.map((g) => (
           <div key={g}>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-500 capitalize">
-              <SeverityIcon severity={g} className="h-3.5 w-3.5" /> {g === 'info' ? 'Information' : g}
+              <SeverityIcon severity={g} className="h-3.5 w-3.5" /> {_tx(g === 'info' ? 'Information' : g)}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {list
                 .filter((t) => t.severity === g)
                 .map((t) => (
                   <Button key={t.id} size="sm" variant={g === 'critical' ? 'danger' : 'secondary'} onClick={() => post(`/api/admin/alert-tests/${t.id}`, {}, t.title)}>
-                    {t.title}
+                    {_tx(t.title)}
                   </Button>
                 ))}
             </div>
@@ -200,31 +201,31 @@ function SensorTesting() {
           <Select value={id} onChange={(e) => setId(e.target.value)}>
             {sensors.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.id} · {s.name.split(' — ')[1] ?? s.name}
+                {s.id} · {_tx(s.name.split(' — ')[1] ?? s.name)}
               </option>
             ))}
           </Select>
         </Field>
         <div className="rounded-md bg-gray-50 px-3 py-1.5 text-sm">
-          <div className="text-xs text-gray-500">Currently reports</div>
+          <div className="text-xs text-gray-500">{_t('Currently reports')}</div>
           <div className="num font-semibold">{deviceReading(d)}</div>
-          <div className="text-xs text-gray-500">{d.runtime.status_text}</div>
+          <div className="text-xs text-gray-500">{_tx(d.runtime.status_text)}</div>
         </div>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field group label={`Set value (${d.unit ?? ''})`} hint={d.type === 'soil_moisture_sensor' || d.type === 'temperature_sensor' ? 'Soil moisture and soil temperature change the zone itself, so other sensors follow.' : 'Holds the reading at this value.'}>
           <div className="flex gap-2">
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={d.runtime.value?.toFixed(1)} aria-label="Sensor value" />
+            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={d.runtime.value?.toFixed(1)} aria-label={_t('Sensor value')} />
             <Button onClick={() => value !== '' && post(`/api/admin/sensors/${id}`, { value: Number(value), hold }, `${id} value set`)} disabled={value === ''}>
-              Apply
+              {_t('Apply')}
             </Button>
           </div>
           <label className="mt-1 flex items-center gap-1.5 text-xs text-gray-600">
-            <input type="checkbox" className="accent-brand-700" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Keep it at this value
+            <input type="checkbox" className="accent-brand-700" checked={hold} onChange={(e) => setHold(e.target.checked)} />{' '}{_t('Keep it at this value')}
           </label>
         </Field>
         <div className="space-y-2">
-          {d.battery_powered && (
+          {_tx(d.battery_powered && (
             <Field group label={`Battery: ${num(d.runtime.battery, 0)}%`}>
               <div className="flex flex-wrap gap-1.5">
                 {[100, 50, 18, 6].map((b) => (
@@ -234,7 +235,7 @@ function SensorTesting() {
                 ))}
               </div>
             </Field>
-          )}
+          ))}
           <Field group label="Connection">
             <div className="flex flex-wrap gap-1.5">
               {(['online', 'intermittent', 'offline'] as const).map((c) => (
@@ -272,7 +273,7 @@ function ValveTesting() {
           <Select value={id} onChange={(e) => setId(e.target.value)}>
             {valves.map((x) => (
               <option key={x.id} value={x.id}>
-                {x.name}
+                {_tx(x.name)}
               </option>
             ))}
           </Select>
@@ -303,13 +304,13 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
         <Field group label="Pipes and pressure">
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="danger" onClick={() => post('/api/admin/faults', { fault: 'leak' }, 'Leak simulated')}>
-              Pipe leak (main line)
+              {_t('Pipe leak (main line)')}
             </Button>
             <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'low_pressure' }, 'Low pressure simulated')}>
-              Low pressure
+              {_t('Low pressure')}
             </Button>
             <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'high_pressure' }, 'High pressure simulated')}>
-              High pressure
+              {_t('High pressure')}
             </Button>
           </div>
         </Field>
@@ -317,16 +318,12 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
           <div className="flex flex-wrap gap-1.5">
             {['P-01', 'P-02'].map((p) => (
               <span key={p} className="inline-flex gap-1.5">
-                <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'pump_failure', device_id: p }, `${p} failure`)}>
-                  {p} failure
-                </Button>
-                <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'overheating', device_id: p }, `${p} overheating`)}>
-                  {p} overheat
-                </Button>
+                <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'pump_failure', device_id: p }, `${p} failure`)}>{_t('{a} failure', { a: _v(p) })}</Button>
+                <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'overheating', device_id: p }, `${p} overheating`)}>{_t('{a} overheat', { a: _v(p) })}</Button>
               </span>
             ))}
             <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'offline', device_id: 'GW-01' }, 'Gateway offline')}>
-              Gateway offline
+              {_t('Gateway offline')}
             </Button>
           </div>
         </Field>
@@ -336,19 +333,19 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
               <Select value={zone} onChange={(e) => setZone(e.target.value)}>
                 {snap.zones.map((z) => (
                   <option key={z.id} value={z.id}>
-                    {z.name}
+                    {_tx(z.name)}
                   </option>
                 ))}
               </Select>
-              <Button onClick={() => post('/api/admin/faults', { fault: 'pipe_blockage', zone_id: zone }, 'Blockage simulated')}>Block</Button>
+              <Button onClick={() => post('/api/admin/faults', { fault: 'pipe_blockage', zone_id: zone }, 'Blockage simulated')}>{_t('Block')}</Button>
             </div>
           </Field>
           <Field group label={`Tank level (now ${num(truth?.tank_pct ?? snap.overview.tank_level, 0)}%)`}>
             <div className="flex items-center gap-2">
-              <input type="range" min={0} max={100} value={tank} onChange={(e) => setTank(Number(e.target.value))} className="flex-1 accent-brand-700" aria-label="Tank level" />
+              <input type="range" min={0} max={100} value={tank} onChange={(e) => setTank(Number(e.target.value))} className="flex-1 accent-brand-700" aria-label={_t('Tank level')} />
               <span className="num w-10 text-sm">{tank}%</span>
               <Button size="sm" onClick={() => post('/api/admin/tank', { level: tank }, `Tank set to ${tank}%`)}>
-                Set
+                {_t('Set')}
               </Button>
             </div>
           </Field>
@@ -392,10 +389,10 @@ function WeatherTesting({ presets }: { presets: string[] }) {
       </div>
       <div className="mt-2 flex gap-2">
         <Button size="sm" onClick={apply} disabled={t === '' && h === '' && w === ''}>
-          Fix these values
+          {_t('Fix these values')}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => post('/api/admin/weather', { clear_overrides: true }, 'Overrides cleared')}>
-          Clear fixed values
+          {_t('Clear fixed values')}
         </Button>
       </div>
     </Section>
@@ -411,8 +408,8 @@ function ActiveFaults({ truth }: { truth: Truth | null }) {
   const total = dev.length + sys.length + blocked.length
   return (
     <Section title={`Active simulated faults (${total})`} subtitle="What is really wrong in the simulator. The dashboard only sees what the devices report.">
-      {total === 0 ? (
-        <p className="text-sm text-gray-500">No faults injected. The simulated farm is healthy.</p>
+      {_tx(total === 0 ? (
+        <p className="text-sm text-gray-500">{_t('No faults injected. The simulated farm is healthy.')}</p>
       ) : (
         <ul className="divide-y divide-gray-100">
           {dev.map(({ id, f }) => (
@@ -421,55 +418,53 @@ function ActiveFaults({ truth }: { truth: Truth | null }) {
                 <b>{id}</b> · {FAULT_LABEL[f] ?? f}
               </span>
               <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} onClick={() => post('/api/admin/faults/clear', { fault: f, device_id: id }, 'Fault cleared')}>
-                Clear
+                {_t('Clear')}
               </Button>
             </li>
           ))}
           {sys.map((f) => (
             <li key={f} className="flex items-center justify-between gap-2 py-1.5 text-sm">
               <span>
-                <b>System</b> · {FAULT_LABEL[f] ?? f}
+                <b>{_t('System')}</b> · {FAULT_LABEL[f] ?? f}
               </span>
               <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} onClick={() => post('/api/admin/faults/clear', { fault: f }, 'Fault cleared')}>
-                Clear
+                {_t('Clear')}
               </Button>
             </li>
           ))}
           {blocked.map((z) => (
             <li key={z} className="flex items-center justify-between gap-2 py-1.5 text-sm">
               <span>
-                <b>{snap.zones.find((x) => x.id === z)?.name}</b> · Pipe blockage
+                <b>{_tx(snap.zones.find((x) => x.id === z)?.name)}</b>{' '}{_t('· Pipe blockage')}
               </span>
               <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} onClick={() => post('/api/admin/faults/clear', { fault: 'pipe_blockage', zone_id: z }, 'Fault cleared')}>
-                Clear
+                {_t('Clear')}
               </Button>
             </li>
           ))}
         </ul>
-      )}
+      ))}
       <details className="mt-3 text-xs">
-        <summary className="cursor-pointer font-medium text-gray-600">True values vs. what sensors report</summary>
+        <summary className="cursor-pointer font-medium text-gray-600">{_t('True values vs. what sensors report')}</summary>
         <table className="num mt-2 w-full">
           <thead className="text-left text-gray-500">
             <tr>
-              <th className="py-1">Zone</th>
-              <th className="py-1 text-right">True moisture</th>
-              <th className="py-1 text-right">Measured</th>
+              <th className="py-1">{_t('Zone')}</th>
+              <th className="py-1 text-right">{_t('True moisture')}</th>
+              <th className="py-1 text-right">{_t('Measured')}</th>
             </tr>
           </thead>
           <tbody>
             {snap.zones.map((z) => (
               <tr key={z.id} className="border-t border-gray-100">
-                <td className="py-1">{z.name}</td>
+                <td className="py-1">{_tx(z.name)}</td>
                 <td className="py-1 text-right">{num(truth.zones[z.id]?.moisture, 1)}%</td>
                 <td className={clsx('py-1 text-right', z.metrics.moisture !== null && truth.zones[z.id] && Math.abs(z.metrics.moisture - truth.zones[z.id].moisture) > 5 && 'text-orange-700')}>{num(z.metrics.moisture, 1)}%</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="mt-2 text-gray-500">
-          Pressure P-01 {num(truth.pressure['P-01'], 2)} bar, P-02 {num(truth.pressure['P-02'], 2)} bar · tank {num(truth.tank_pct, 0)}% {truth.refilling && '(refilling)'}
-        </div>
+        <div className="mt-2 text-gray-500">{_t('Pressure P-01 {a} bar, P-02 {b} bar · tank {c}% {d}', { a: _v(num(truth.pressure['P-01'], 2)), b: _v(num(truth.pressure['P-02'], 2)), c: _v(num(truth.tank_pct, 0)), d: _v(truth.refilling && '(refilling)') })}</div>
       </details>
     </Section>
   )
@@ -491,7 +486,7 @@ export default function Admin() {
           <div className="flex items-start gap-3 text-sm text-gray-700">
             <ShieldAlert className="h-5 w-5 shrink-0 text-orange-500" />
             <div>
-              The testing dashboard is only available to administrators. Switch to <b>Demo Administrator</b> in the user menu (top right) to use it.
+              {_t('The testing dashboard is only available to administrators. Switch to')}{' '}<b>{_t('Demo Administrator')}</b>{' '}{_t('in the user menu (top right) to use it.')}
             </div>
           </div>
         </Card>
@@ -510,7 +505,7 @@ export default function Admin() {
         description="Control the simulated farm to test the monitoring, alerts and controls. Every change here acts on the simulator only, and the platform reacts exactly as it would to real devices."
         actions={
           <Badge tone="purple">
-            <FlaskConical className="h-3.5 w-3.5" /> Simulation mode
+            <FlaskConical className="h-3.5 w-3.5" />{' '}{_t('Simulation mode')}
           </Badge>
         }
       />
@@ -530,7 +525,7 @@ export default function Admin() {
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title="Open alerts" bodyClass="space-y-2">
-          {recent.length ? recent.map((a) => <AlertItem key={a.id} alert={a} compact />) : <p className="text-sm text-gray-500">No open alerts.</p>}
+          {_tx(recent.length ? recent.map((a) => <AlertItem key={a.id} alert={a} compact />) : <p className="text-sm text-gray-500">{_t('No open alerts.')}</p>)}
         </Card>
         <Card title="Event log">
           <EventFeed events={snap.events} limit={14} />
@@ -538,9 +533,9 @@ export default function Admin() {
       </div>
       <Card title="Danger zone" className="border-red-200">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-gray-700">Delete recorded history (readings, usage, events, alerts, reports). Configuration is kept.</p>
+          <p className="text-sm text-gray-700">{_t('Delete recorded history (readings, usage, events, alerts, reports). Configuration is kept.')}</p>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={clearHistory}>
-            Delete history
+            {_t('Delete history')}
           </Button>
         </div>
       </Card>

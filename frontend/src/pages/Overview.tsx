@@ -9,11 +9,12 @@ import { Badge, Card, toneOf, HealthBadge, MoistureBar, PageHeader, StatusDot } 
 import { ago, fmtTime, HEALTH_LABEL, litres, num, until } from '../lib/format'
 import { useSnap } from '../lib/store'
 import type { Health, Zone } from '../lib/types'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export function ZoneStatusBadge({ zone }: { zone: Zone }) {
-  if (zone.runtime.paused) return <Badge tone="gray">Paused</Badge>
-  if (zone.metrics.status === 'irrigating') return <Badge tone="blue">Irrigating</Badge>
-  return <Badge tone="gray">Idle</Badge>
+  if (zone.runtime.paused) return <Badge tone="gray">{_t('Paused')}</Badge>
+  if (zone.metrics.status === 'irrigating') return <Badge tone="blue">{_t('Irrigating')}</Badge>
+  return <Badge tone="gray">{_t('Idle')}</Badge>
 }
 
 export function ZoneCard({ zone }: { zone: Zone }) {
@@ -24,11 +25,9 @@ export function ZoneCard({ zone }: { zone: Zone }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <Link to={`/zones/${zone.id}`} className="block truncate text-sm font-semibold text-gray-900 hover:underline">
-            {zone.name}
+            {_tx(zone.name)}
           </Link>
-          <div className="text-xs text-gray-500">
-            {zone.crop_name} · {num(zone.area_ha, 1)} ha
-          </div>
+          <div className="text-xs text-gray-500">{_t('{a} · {b} ha', { a: _v(zone.crop_name), b: _v(num(zone.area_ha, 1)) })}</div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <HealthBadge status={m.health} />
@@ -36,21 +35,21 @@ export function ZoneCard({ zone }: { zone: Zone }) {
         </div>
       </div>
       <div className="mt-3 flex items-baseline justify-between">
-        <span className="text-xs text-gray-500">Soil moisture</span>
-        <span className="num text-lg font-semibold">{m.moisture === null ? '—' : `${num(m.moisture, 0)}%`}</span>
+        <span className="text-xs text-gray-500">{_t('Soil moisture')}</span>
+        <span className="num text-lg font-semibold">{_tx(m.moisture === null ? '—' : `${num(m.moisture, 0)}%`)}</span>
       </div>
       <MoistureBar value={m.moisture} th={zone.thresholds_effective} compact />
       <div className="num mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-gray-600">
-        <span>Water today</span>
+        <span>{_t('Water today')}</span>
         <span className="text-right">{litres(m.litres_today)}</span>
-        <span>Flow now</span>
-        <span className={clsx('text-right', m.flow > 0 && 'font-medium text-water-700')}>{num(m.flow, 0)} L/min</span>
-        <span>{zone.runtime.run ? 'Ends' : 'Next run'}</span>
+        <span>{_t('Flow now')}</span>
+        <span className={clsx('text-right', m.flow > 0 && 'font-medium text-water-700')}>{_t('{a} L/min', { a: _v(num(m.flow, 0)) })}</span>
+        <span>{_tx(zone.runtime.run ? 'Ends' : 'Next run')}</span>
         <span className="text-right">
-          {zone.runtime.run ? fmtTime(zone.runtime.run.ends_at) : zone.runtime.next_scheduled ? until(zone.runtime.next_scheduled, snap.sim.now) : 'none planned'}
+          {_tx(zone.runtime.run ? fmtTime(zone.runtime.run.ends_at) : zone.runtime.next_scheduled ? until(zone.runtime.next_scheduled, snap.sim.now) : 'none planned')}
         </span>
       </div>
-      {m.health !== 'ok' && <p className={clsx('mt-2 line-clamp-2 text-xs', toneOf(m.health).text)}>{m.health_text}</p>}
+      {_tx(m.health !== 'ok' && <p className={clsx('mt-2 line-clamp-2 text-xs', toneOf(m.health).text)}>{_tx(m.health_text)}</p>)}
       <div className="mt-auto pt-3">
         <ZoneButtons zone={zone} compact />
       </div>
@@ -67,10 +66,10 @@ function HealthBanner() {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <StatusDot status={h} className="h-3 w-3" />
-          <span className={clsx('text-base font-semibold', toneOf(h).text)}>System {h === 'ok' ? 'healthy' : HEALTH_LABEL[h].toLowerCase()}</span>
+          <span className={clsx('text-base font-semibold', toneOf(h).text)}>{_t(h === 'ok' ? 'System healthy' : `System ${h === 'critical' ? 'critical' : h === 'warning' ? 'warning' : h === 'offline' ? 'offline' : 'no data'}`)}</span>
         </div>
-        <p className="mt-1 text-sm text-gray-700">{o.health_text}</p>
-        <p className="mt-1 text-xs text-gray-500">Last data received {ago(o.last_update, snap.sim.now)} · all values simulated</p>
+        <p className="mt-1 text-sm text-gray-700">{_tx(o.health_text)}</p>
+        <p className="mt-1 text-xs text-gray-500">{_t('Last data received {a} · all values simulated', { a: _v(ago(o.last_update, snap.sim.now)) })}</p>
       </div>
       <div className="num flex flex-wrap gap-2 text-sm">
         {(['ok', 'warning', 'critical', 'offline'] as Health[]).map((k) => (
@@ -91,9 +90,9 @@ function Metric({ icon, label, value, hint, tone }: { icon: React.ReactNode; lab
     <div className="flex items-start gap-2.5 py-2">
       <span className="mt-0.5 text-gray-500">{icon}</span>
       <div className="min-w-0 flex-1">
-        <div className="text-xs text-gray-500">{label}</div>
+        <div className="text-xs text-gray-500">{_t(label)}</div>
         <div className={clsx('num text-base font-semibold text-gray-900', tone)}>{value}</div>
-        {hint && <div className="text-xs text-gray-500">{hint}</div>}
+        {_tx(hint && <div className="text-xs text-gray-500">{hint}</div>)}
       </div>
     </div>
   )
@@ -124,65 +123,63 @@ export default function Overview() {
       <HealthBanner />
 
       {/* Alerts first on mobile */}
-      {activeAlerts.length > 0 && (
-        <Card title={`Needs attention (${snap.alert_counts.critical + snap.alert_counts.warning})`} actions={<Link to="/alerts" className="text-xs font-medium text-water-700 hover:underline">All alerts →</Link>} bodyClass="space-y-2" className="lg:hidden">
+      {_tx(activeAlerts.length > 0 && (
+        <Card title={`Needs attention (${snap.alert_counts.critical + snap.alert_counts.warning})`} actions={<Link to="/alerts" className="text-xs font-medium text-water-700 hover:underline">{_t('All alerts →')}</Link>} bodyClass="space-y-2" className="lg:hidden">
           {activeAlerts.map((a) => (
             <AlertItem key={a.id} alert={a} compact />
           ))}
         </Card>
-      )}
+      ))}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-gray-500">
-            Water flow now <Waves className="h-4 w-4 text-water-500" />
+            {_t('Water flow now')}{' '}<Waves className="h-4 w-4 text-water-500" />
           </div>
           <div className="num mt-1 text-xl font-semibold text-water-700">
-            {num(o.water.flow_now_lpm, 0)} <span className="text-sm font-normal text-gray-500">L/min</span>
+            {num(o.water.flow_now_lpm, 0)} <span className="text-sm font-normal text-gray-500">{_t('L/min')}</span>
           </div>
-          <div className="text-xs text-gray-500">{irrigating ? `${irrigating} zone${irrigating > 1 ? 's' : ''} irrigating` : 'No zone irrigating'}</div>
+          <div className="text-xs text-gray-500">{_tx(irrigating ? `${irrigating} zone${irrigating > 1 ? 's' : ''} irrigating` : 'No zone irrigating')}</div>
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-gray-500">
-            Used today <Droplets className="h-4 w-4 text-water-500" />
+            {_t('Used today')}{' '}<Droplets className="h-4 w-4 text-water-500" />
           </div>
           <div className="num mt-1 text-xl font-semibold">{litres(o.water.today_l)}</div>
-          <div className="text-xs text-gray-500">Est. end of day {litres(o.water.estimated_today_l)}</div>
+          <div className="text-xs text-gray-500">{_t('Est. end of day {a}', { a: _v(litres(o.water.estimated_today_l)) })}</div>
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-gray-500">This week</div>
+          <div className="flex items-center justify-between text-xs font-medium text-gray-500">{_t('This week')}</div>
           <div className="num mt-1 text-xl font-semibold">{litres(o.water.week_l)}</div>
-          <div className="text-xs text-gray-500">Yesterday {litres(o.water.yesterday_l)}</div>
+          <div className="text-xs text-gray-500">{_t('Yesterday {a}', { a: _v(litres(o.water.yesterday_l)) })}</div>
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-gray-500">
-            Main line pressure <Gauge className="h-4 w-4 text-gray-500" />
+            {_t('Main line pressure')}{' '}<Gauge className="h-4 w-4 text-gray-500" />
           </div>
           <div className="num mt-1 text-xl font-semibold">
-            {num(o.pressure_main, 2)} <span className="text-sm font-normal text-gray-500">bar</span>
+            {num(o.pressure_main, 2)} <span className="text-sm font-normal text-gray-500">{_t('bar')}</span>
           </div>
-          <div className="text-xs text-gray-500">Tank {num(o.tank_level, 0)}% full</div>
+          <div className="text-xs text-gray-500">{_t('Tank {a}% full', { a: _v(num(o.tank_level, 0)) })}</div>
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-gray-500">Average soil moisture</div>
+          <div className="flex items-center justify-between text-xs font-medium text-gray-500">{_t('Average soil moisture')}</div>
           <div className="num mt-1 text-xl font-semibold">{num(o.avg_moisture, 0)}%</div>
-          <div className="text-xs text-gray-500">Soil temp {num(o.avg_soil_temperature, 1)} °C</div>
+          <div className="text-xs text-gray-500">{_t('Soil temp {a} °C', { a: _v(num(o.avg_soil_temperature, 1)) })}</div>
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-3 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-gray-500">Zones</div>
+          <div className="flex items-center justify-between text-xs font-medium text-gray-500">{_t('Zones')}</div>
           <div className="num mt-1 text-xl font-semibold">
             {o.zones_active}
-            <span className="text-sm font-normal text-gray-500"> / {o.zones_total} running</span>
+            <span className="text-sm font-normal text-gray-500">{_t('/ {a} running', { a: _v(o.zones_total) })}</span>
           </div>
-          <div className="text-xs text-gray-500">
-            {o.paused.length} paused · {o.attention.length} need attention
-          </div>
+          <div className="text-xs text-gray-500">{_t('{a} paused · {b} need attention', { a: _v(o.paused.length), b: _v(o.attention.length) })}</div>
         </div>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
-          <Card title="Irrigation zones" subtitle="Soil moisture bar: red is critically dry, orange is dry, green is target range, blue is too wet" actions={<Link to="/zones" className="text-xs font-medium text-water-700 hover:underline">Zone details →</Link>}>
+          <Card title="Irrigation zones" subtitle="Soil moisture bar: red is critically dry, orange is dry, green is target range, blue is too wet" actions={<Link to="/zones" className="text-xs font-medium text-water-700 hover:underline">{_t('Zone details →')}</Link>}>
             <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {snap.zones.map((z) => (
                 <ZoneCard key={z.id} zone={z} />
@@ -193,52 +190,50 @@ export default function Overview() {
         </div>
 
         <div className="space-y-4">
-          {activeAlerts.length > 0 && (
-            <Card title={`Needs attention (${snap.alert_counts.critical + snap.alert_counts.warning})`} actions={<Link to="/alerts" className="text-xs font-medium text-water-700 hover:underline">All alerts →</Link>} bodyClass="space-y-2" className="hidden lg:block">
+          {_tx(activeAlerts.length > 0 && (
+            <Card title={`Needs attention (${snap.alert_counts.critical + snap.alert_counts.warning})`} actions={<Link to="/alerts" className="text-xs font-medium text-water-700 hover:underline">{_t('All alerts →')}</Link>} bodyClass="space-y-2" className="hidden lg:block">
               {activeAlerts.map((a) => (
                 <AlertItem key={a.id} alert={a} compact />
               ))}
             </Card>
-          )}
+          ))}
 
-          <Card title="Weather" subtitle={`${w.current.condition ?? ''} · simulated weather station`} actions={<Link to="/weather" className="text-xs font-medium text-water-700 hover:underline">Forecast →</Link>} bodyClass="grid grid-cols-2 gap-x-3 px-4 py-2">
+          <Card title="Weather" subtitle={`${w.current.condition ?? ''} · simulated weather station`} actions={<Link to="/weather" className="text-xs font-medium text-water-700 hover:underline">{_t('Forecast →')}</Link>} bodyClass="grid grid-cols-2 gap-x-3 px-4 py-2">
             <Metric icon={<Thermometer className="h-4 w-4" />} label="Air temperature" value={`${num(o.air_temperature, 1)} °C`} />
             <Metric icon={<Droplets className="h-4 w-4" />} label="Humidity" value={`${num(o.air_humidity, 0)}%`} />
             <Metric icon={<Wind className="h-4 w-4" />} label="Wind" value={`${num(w.current.wind_speed as number, 0)} km/h`} />
             <Metric icon={<CloudRain className="h-4 w-4" />} label="Rain today" value={`${num(o.rain_today, 1)} mm`} tone={o.rain_today > 0 ? 'text-water-700' : undefined} />
             <div className="col-span-2 border-t border-gray-100 py-2 text-sm text-gray-700">
-              {rain.mm >= 1 ? (
+              {_tx(rain.mm >= 1 ? (
                 <span>
-                  <b className="text-water-700">Rain expected</b>: about {num(rain.mm, 1)} mm in the next 24 h ({num(rain.probability, 0)}% chance), starting {until(rain.starts_at, snap.sim.now)}.
+                  <b className="text-water-700">{_t('Rain expected:')}</b>{' '}{_t('about {a} mm in the next 24 hours ({b}% chance), starting {c}.', { a: num(rain.mm, 1), b: num(rain.probability, 0), c: until(rain.starts_at, snap.sim.now) })}
                 </span>
               ) : (
-                <span>No significant rain expected in the next 24 hours ({num(rain.probability, 0)}% chance).</span>
-              )}
+                <span>{_t('No significant rain expected in the next 24 hours ({a}% chance).', { a: _v(num(rain.probability, 0)) })}</span>
+              ))}
             </div>
           </Card>
 
-          <Card title="Upcoming irrigation" actions={<Link to="/schedules" className="text-xs font-medium text-water-700 hover:underline">Schedules →</Link>}>
-            {o.running.length > 0 && (
+          <Card title="Upcoming irrigation" actions={<Link to="/schedules" className="text-xs font-medium text-water-700 hover:underline">{_t('Schedules →')}</Link>}>
+            {_tx(o.running.length > 0 && (
               <ul className="mb-2 space-y-1.5">
                 {o.running.map((r) => (
                   <li key={r.zone_id} className="flex items-center justify-between gap-2 rounded-md bg-water-50 px-2.5 py-1.5 text-sm">
-                    <span className="font-medium text-water-700">{r.zone_name}: irrigating</span>
-                    <span className="num text-xs text-gray-600">
-                      {num(r.flow, 0)} L/min · ends {fmtTime(r.ends_at)}
-                    </span>
+                    <span className="font-medium text-water-700">{_t('{a}: irrigating', { a: _v(r.zone_name) })}</span>
+                    <span className="num text-xs text-gray-600">{_t('{a} L/min · ends {b}', { a: _v(num(r.flow, 0)), b: _v(fmtTime(r.ends_at)) })}</span>
                   </li>
                 ))}
               </ul>
-            )}
-            {o.upcoming.length === 0 ? (
-              <p className="text-sm text-gray-500">No scheduled runs in the next days.</p>
+            ))}
+            {_tx(o.upcoming.length === 0 ? (
+              <p className="text-sm text-gray-500">{_t('No scheduled runs in the next days.')}</p>
             ) : (
               <ul className="divide-y divide-gray-100">
                 {o.upcoming.slice(0, 6).map((u) => (
                   <li key={u.schedule_id + u.at} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                     <span className="min-w-0 truncate">
-                      {u.zone_name} <span className="text-gray-500">· {u.duration_min} min</span>
-                      {u.zone_paused && <Badge className="ml-1.5">zone paused</Badge>}
+                      {_tx(u.zone_name)} <span className="text-gray-500">{_t('· {a} min', { a: _v(u.duration_min) })}</span>
+                      {_tx(u.zone_paused && <Badge className="ml-1.5">{_t('zone paused')}</Badge>)}
                     </span>
                     <span className="num shrink-0 text-xs text-gray-600" title={fmtTime(u.at)}>
                       {until(u.at, snap.sim.now)}
@@ -246,16 +241,16 @@ export default function Overview() {
                   </li>
                 ))}
               </ul>
-            )}
+            ))}
           </Card>
 
-          {snap.recommendations.length > 0 && (
+          {_tx(snap.recommendations.length > 0 && (
             <Card title="Recommendations" subtitle="Rule-based suggestions with their reasons. They never change anything automatically." bodyClass="space-y-2">
               {snap.recommendations.slice(0, 4).map((r) => (
                 <RecommendationCard key={r.id} rec={r} />
               ))}
             </Card>
-          )}
+          ))}
 
           <Card title="Recent activity">
             <EventFeed events={snap.events} limit={10} />

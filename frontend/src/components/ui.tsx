@@ -247,7 +247,7 @@ export function MoistureBar({ value, th, compact }: { value: number | null; th: 
     value === null ? 'unknown' : value < th.moisture_critical_low ? 'critical' : value < th.moisture_low || value > th.moisture_high ? 'warning' : 'ok'
   return (
     <div>
-      <div className="relative h-2 w-full overflow-hidden rounded-full bg-gray-100" title={`Critical below ${th.moisture_critical_low}%, dry below ${th.moisture_low}%, high above ${th.moisture_high}%`}>
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-gray-100" title={tx(`Critical below ${th.moisture_critical_low}%, dry below ${th.moisture_low}%, high above ${th.moisture_high}%`)}>
         <div className="absolute inset-y-0 bg-red-200" style={{ left: 0, width: pct(th.moisture_critical_low) }} />
         <div className="absolute inset-y-0 bg-orange-200" style={{ left: pct(th.moisture_critical_low), width: pct(th.moisture_low - th.moisture_critical_low) }} />
         <div className="absolute inset-y-0 bg-brand-200" style={{ left: pct(th.moisture_low), width: pct(th.moisture_high - th.moisture_low) }} />
@@ -259,7 +259,7 @@ export function MoistureBar({ value, th, compact }: { value: number | null; th: 
       {!compact && (
         <div className="num mt-1 flex justify-between text-[10px] text-gray-500">
           <span>0%</span>
-          <span>target {th.moisture_target}%</span>
+          <span>{tx(`target ${th.moisture_target}%`)}</span>
           <span>100%</span>
         </div>
       )}
@@ -324,7 +324,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: {
       >
         <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
           <h2 className="text-base font-semibold">{tx(title)}</h2>
-          <button onClick={onClose} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Close">
+          <button onClick={onClose} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label={tx('Close')}>
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -357,7 +357,7 @@ export function Drawer({ open, onClose, title, subtitle, children }: {
             <h2 className="truncate text-base font-semibold">{tx(title)}</h2>
             {subtitle && <div className="mt-0.5 text-xs text-gray-500">{tx(subtitle)}</div>}
           </div>
-          <button onClick={onClose} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Close">
+          <button onClick={onClose} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label={tx('Close')}>
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -425,7 +425,7 @@ export function ToastHost() {
             <div className="text-sm font-medium text-gray-900">{tx(t.title)}</div>
             {t.message && <div className="mt-0.5 text-xs text-gray-600">{tx(t.message)}</div>}
           </div>
-          <button onClick={() => dismiss(t.id)} className="self-start rounded p-0.5 text-gray-500 hover:text-gray-700" aria-label="Dismiss">
+          <button onClick={() => dismiss(t.id)} className="self-start rounded p-0.5 text-gray-500 hover:text-gray-700" aria-label={tx('Dismiss')}>
             <X className="h-3.5 w-3.5" />
           </button>
         </div>

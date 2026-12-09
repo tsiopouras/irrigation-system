@@ -12,6 +12,7 @@ import { ago, deviceReading, duration, fmtDateTime, fmtTime, litres, num, TYPE_L
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
 import type { EventItem } from '../lib/types'
 import { ZoneStatusBadge } from './Overview'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 type Pts = { points: Record<string, number>[] }
 
@@ -33,7 +34,7 @@ export default function ZoneDetail() {
   if (!zone)
     return (
       <Empty>
-        Zone not found. <Link to="/zones" className="text-water-700 hover:underline">Back to zones</Link>
+        {_t('Zone not found.')}{' '}<Link to="/zones" className="text-water-700 hover:underline">{_t('Back to zones')}</Link>
       </Empty>
     )
 
@@ -63,7 +64,7 @@ export default function ZoneDetail() {
   return (
     <div className="space-y-4">
       <Link to="/zones" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
-        <ArrowLeft className="h-4 w-4" /> All zones
+        <ArrowLeft className="h-4 w-4" />{' '}{_t('All zones')}
       </Link>
       <PageHeader
         title={zone.name}
@@ -71,35 +72,31 @@ export default function ZoneDetail() {
           <span className="flex flex-wrap items-center gap-2">
             <HealthBadge status={m.health} />
             <ZoneStatusBadge zone={zone} />
-            <span>
-              {zone.crop_name} · {num(zone.area_ha, 2)} ha · {zone.environment === 'greenhouse' ? 'Greenhouse' : 'Open field'} · {zone.soil_type} soil
-            </span>
+            <span>{_t('{a} · {b} ha · {c} · {d} soil', { a: _v(zone.crop_name), b: _v(num(zone.area_ha, 2)), c: _v(zone.environment === 'greenhouse' ? 'Greenhouse' : 'Open field'), d: _v(zone.soil_type) })}</span>
           </span>
         }
         actions={
           <>
             <ZoneButtons zone={zone} />
-            {canEdit && (
+            {_tx(canEdit && (
               <>
                 <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(true)}>
-                  Edit
+                  {_t('Edit')}
                 </Button>
-                <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={remove} aria-label="Delete zone" />
+                <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={remove} aria-label={_t('Delete zone')} />
               </>
-            )}
+            ))}
           </>
         }
       />
       {editing && <ZoneFormModal open onClose={() => setEditing(false)} zone={zone} />}
 
-      {m.health !== 'ok' && (
-        <div className={`rounded-lg border p-3 text-sm ${m.health === 'critical' ? 'border-red-200 bg-red-50 text-red-800' : 'border-orange-200 bg-orange-50 text-orange-800'}`}>{m.health_text}</div>
-      )}
-      {zone.runtime.run && (
-        <div className="rounded-lg border border-water-100 bg-water-50 p-3 text-sm text-water-700">
-          Irrigating since {fmtTime(zone.runtime.run.started_at)} ({zone.runtime.run.source === 'schedule' ? 'scheduled' : `started by ${zone.runtime.run.started_by}`}), ends {fmtTime(zone.runtime.run.ends_at)} ({until(zone.runtime.run.ends_at, snap.sim.now)}).
-        </div>
-      )}
+      {_tx(m.health !== 'ok' && (
+        <div className={`rounded-lg border p-3 text-sm ${m.health === 'critical' ? 'border-red-200 bg-red-50 text-red-800' : 'border-orange-200 bg-orange-50 text-orange-800'}`}>{_tx(m.health_text)}</div>
+      ))}
+      {_tx(zone.runtime.run && (
+        <div className="rounded-lg border border-water-100 bg-water-50 p-3 text-sm text-water-700">{_t('Irrigating since {a} ({b}), ends {c} ({d}).', { a: _v(fmtTime(zone.runtime.run.started_at)), b: _v(zone.runtime.run.source === 'schedule' ? 'scheduled' : `started by ${zone.runtime.run.started_by}`), c: _v(fmtTime(zone.runtime.run.ends_at)), d: _v(until(zone.runtime.run.ends_at, snap.sim.now)) })}</div>
+      ))}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Soil moisture" value={num(m.moisture, 0)} unit="%" tone={m.moisture === null ? 'default' : m.moisture < th.moisture_critical_low ? 'critical' : m.moisture < th.moisture_low || m.moisture > th.moisture_high ? 'warning' : 'ok'} hint={`${m.moisture_sensors_ok}/${m.moisture_sensors.length} sensors reporting`} />
@@ -136,13 +133,13 @@ export default function ZoneDetail() {
             <TimeChart data={(usage.data?.points ?? []).map((p) => ({ ts: p.ts, [zone.id]: p[zone.id] ?? 0 }))} range={range} height={200} series={[{ key: zone.id, name: 'Water used', type: 'bar', unit: 'L', color: '#2b87bd' }]} />
             <div className="num mt-2 grid grid-cols-3 gap-2 text-center text-xs text-gray-600">
               <div>
-                Last 24 h <div className="text-sm font-semibold text-gray-900">{litres(m.litres_24h)}</div>
+                {_t('Last 24 h')}{' '}<div className="text-sm font-semibold text-gray-900">{litres(m.litres_24h)}</div>
               </div>
               <div>
-                Last 7 days <div className="text-sm font-semibold text-gray-900">{litres(m.litres_7d)}</div>
+                {_t('Last 7 days')}{' '}<div className="text-sm font-semibold text-gray-900">{litres(m.litres_7d)}</div>
               </div>
               <div>
-                Last irrigation <div className="text-sm font-semibold text-gray-900">{litres(zone.runtime.last_irrigation_litres)}</div>
+                {_t('Last irrigation')}{' '}<div className="text-sm font-semibold text-gray-900">{litres(zone.runtime.last_irrigation_litres)}</div>
               </div>
             </div>
           </Card>
@@ -153,18 +150,16 @@ export default function ZoneDetail() {
                 <li key={v.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                   <button onClick={() => openDevice(v.id)} className="min-w-0 flex-1 text-left">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-gray-900 hover:underline">{v.name}</span>
+                      <span className="text-sm font-medium text-gray-900 hover:underline">{_tx(v.name)}</span>
                       <HealthBadge status={v.runtime.status} />
                     </div>
-                    <div className="text-xs text-gray-500">
-                      {v.id} · {deviceReading(v)} · runtime today {duration(v.runtime.runtime_today_s ?? 0)} · last opened {ago(v.runtime.last_activation ?? null, snap.sim.now)}
-                    </div>
-                    {v.runtime.status !== 'ok' && <div className="text-xs text-orange-700">{v.runtime.status_text}</div>}
+                    <div className="text-xs text-gray-500">{_t('{a} · {b} · runtime today {c} · last opened {d}', { a: _v(v.id), b: _v(deviceReading(v)), c: _v(duration(v.runtime.runtime_today_s ?? 0)), d: _v(ago(v.runtime.last_activation ?? null, snap.sim.now)) })}</div>
+                    {_tx(v.runtime.status !== 'ok' && <div className="text-xs text-orange-700">{_tx(v.runtime.status_text)}</div>)}
                   </button>
                   <ValveButtons valve={v} />
                 </li>
               ))}
-              {!valves.length && <li className="px-4 py-6 text-center text-sm text-gray-500">No valves assigned to this zone.</li>}
+              {_tx(!valves.length && <li className="px-4 py-6 text-center text-sm text-gray-500">{_t('No valves assigned to this zone.')}</li>)}
             </ul>
           </Card>
 
@@ -178,16 +173,16 @@ export default function ZoneDetail() {
                       <Icon className="h-4 w-4 shrink-0 text-gray-500" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium text-gray-900">
-                          {d.name} <span className="font-normal text-gray-500">· {d.id}</span>
+                          {_tx(d.name)} <span className="font-normal text-gray-500">· {d.id}</span>
                         </div>
                         <div className="text-xs text-gray-500">
-                          {TYPE_LABEL[d.type]} · last data {ago(d.runtime.last_seen, snap.sim.now)}
-                          {d.battery_powered && (
+                          {TYPE_LABEL[d.type]} · {_t('last data {a}', { a: ago(d.runtime.last_seen, snap.sim.now) })}
+                          {_tx(d.battery_powered && (
                             <>
                               {' '}
                               · <BatteryText value={d.runtime.battery} />
                             </>
-                          )}
+                          ))}
                         </div>
                       </div>
                       <span className="num text-sm font-medium">{deviceReading(d)}</span>
@@ -201,20 +196,20 @@ export default function ZoneDetail() {
         </div>
 
         <div className="space-y-4">
-          {alerts.length > 0 && (
+          {_tx(alerts.length > 0 && (
             <Card title={`Active alerts (${alerts.length})`} bodyClass="space-y-2">
               {alerts.map((a) => (
                 <AlertItem key={a.id} alert={a} compact />
               ))}
             </Card>
-          )}
-          {recs.length > 0 && (
+          ))}
+          {_tx(recs.length > 0 && (
             <Card title="Recommendation" bodyClass="space-y-2">
               {recs.map((r) => (
                 <RecommendationCard key={r.id} rec={r} />
               ))}
             </Card>
-          )}
+          ))}
           <Card title="Thresholds and targets" subtitle={zone.thresholds && Object.values(zone.thresholds).some((v) => v !== null) ? 'Custom values for this zone' : `${zone.crop_name} profile defaults`}>
             <KeyValue
               items={[
@@ -227,30 +222,28 @@ export default function ZoneDetail() {
               ]}
             />
           </Card>
-          <Card title="Schedules" actions={<Link to="/schedules" className="text-xs font-medium text-water-700 hover:underline">Manage →</Link>}>
-            {schedules.length === 0 ? (
-              <p className="text-sm text-gray-500">No schedules for this zone.</p>
+          <Card title="Schedules" actions={<Link to="/schedules" className="text-xs font-medium text-water-700 hover:underline">{_t('Manage →')}</Link>}>
+            {_tx(schedules.length === 0 ? (
+              <p className="text-sm text-gray-500">{_t('No schedules for this zone.')}</p>
             ) : (
               <ul className="space-y-2">
                 {schedules.map((s) => (
                   <li key={s.id} className="text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">{s.name}</span>
-                      {s.enabled ? <Badge tone="green">Active</Badge> : <Badge>Paused</Badge>}
+                      <span className="font-medium">{_tx(s.name)}</span>
+                      {_tx(s.enabled ? <Badge tone="green">{_t('Active')}</Badge> : <Badge>{_t('Paused')}</Badge>)}
                     </div>
-                    <div className="text-xs text-gray-500">
-                      {s.repeat_text} at {s.start_time} for {s.duration_min} min{s.skip_if_rain && ' · skips if rain expected'}
-                    </div>
-                    {s.next_run && <div className="text-xs text-gray-500">Next: {fmtDateTime(s.next_run)}</div>}
+                    <div className="text-xs text-gray-500">{_t('{a} at {b} for {c} min{d}', { a: _v(s.repeat_text), b: _v(s.start_time), c: _v(s.duration_min), d: _v(s.skip_if_rain && ' · skips if rain expected') })}</div>
+                    {_tx(s.next_run && <div className="text-xs text-gray-500">{_t('Next: {a}', { a: _v(fmtDateTime(s.next_run)) })}</div>)}
                   </li>
                 ))}
               </ul>
-            )}
+            ))}
           </Card>
           <Card title="Zone history">
             <EventFeed events={events.data ?? []} limit={15} />
             <Details>
-              Zone id <code>{zone.id}</code>, crop profile <code>{zone.crop_id}</code>, boundary of {zone.polygon.length} points on the local farm grid (simulated layout, no GPS survey).
+              {_t('Zone id')} <code>{zone.id}</code> · <code>{zone.crop_id}</code> · {_t('{n} boundary points on the local farm grid (simulated layout, no GPS survey).', { n: zone.polygon.length })}
             </Details>
           </Card>
         </div>

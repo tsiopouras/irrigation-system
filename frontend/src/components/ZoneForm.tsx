@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { runAction, useSnap } from '../lib/store'
 import type { Zone } from '../lib/types'
 import { Button, Field, Input, Modal, Select } from './ui'
+import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export interface ZoneDraft {
   name: string
@@ -83,9 +84,9 @@ export function ZoneFormModal({ open, onClose, zone, polygon, onSaved }: {
       title={zone ? `Edit zone: ${zone.name}` : 'New irrigation zone'}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{_t('Cancel')}</Button>
           <Button variant="primary" onClick={save} disabled={!valid}>
-            {zone ? 'Save changes' : 'Create zone'}
+            {_tx(zone ? 'Save changes' : 'Create zone')}
           </Button>
         </>
       }
@@ -98,15 +99,15 @@ export function ZoneFormModal({ open, onClose, zone, polygon, onSaved }: {
           <Select value={d.crop_id} onChange={(e) => set('crop_id', e.target.value)}>
             {snap.crops.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {_tx(c.name)}
               </option>
             ))}
           </Select>
         </Field>
         <Field label="Environment">
           <Select value={d.environment} onChange={(e) => set('environment', e.target.value as ZoneDraft['environment'])}>
-            <option value="open_field">Open field</option>
-            <option value="greenhouse">Greenhouse</option>
+            <option value="open_field">{_t('Open field')}</option>
+            <option value="greenhouse">{_t('Greenhouse')}</option>
           </Select>
         </Field>
         <Field label="Soil type">
@@ -126,8 +127,8 @@ export function ZoneFormModal({ open, onClose, zone, polygon, onSaved }: {
       </div>
 
       <fieldset className="mt-4 rounded-md border border-gray-200 p-3">
-        <legend className="px-1 text-xs font-medium text-gray-600">Soil moisture thresholds (%)</legend>
-        <p className="mb-2 text-xs text-gray-500">Leave a field empty to use the {crop?.name ?? 'crop'} default shown as the placeholder.</p>
+        <legend className="px-1 text-xs font-medium text-gray-600">{_t('Soil moisture thresholds (%)')}</legend>
+        <p className="mb-2 text-xs text-gray-500">{_t('Leave a field empty to use the {a} default shown as the placeholder.', { a: _v(crop?.name ?? 'crop') })}</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(
             [
@@ -142,14 +143,14 @@ export function ZoneFormModal({ open, onClose, zone, polygon, onSaved }: {
             </Field>
           ))}
         </div>
-        {!orderOk && <p className="mt-2 text-xs text-red-600">The values must increase: critical &lt; dry &lt; target &lt; too wet.</p>}
+        {_tx(!orderOk && <p className="mt-2 text-xs text-red-600">{_t('The values must increase: critical &lt; dry &lt; target &lt; too wet.')}</p>)}
       </fieldset>
 
       <Field label="Notes" className="mt-3">
         <Input value={d.notes} onChange={(e) => set('notes', e.target.value)} />
       </Field>
-      {!zone && <p className="mt-3 text-xs text-gray-500">Boundary: {polygon ? `${polygon.length} points drawn on the map` : 'not drawn'}. Assign valves and sensors to the zone afterwards from the Equipment or Map page.</p>}
-      {err && <p className="mt-2 text-sm text-red-600">{err}</p>}
+      {_tx(!zone && <p className="mt-3 text-xs text-gray-500">{_t('Boundary: {a}. Assign valves and sensors to the zone afterwards from the Equipment or Map page.', { a: _v(polygon ? `${polygon.length} points drawn on the map` : 'not drawn') })}</p>)}
+      {_tx(err && <p className="mt-2 text-sm text-red-600">{err}</p>)}
     </Modal>
   )
 }
