@@ -82,6 +82,28 @@ class ThresholdOverrides(BaseModel):
     moisture_target: Optional[float] = None
 
 
+class TimeWindow(BaseModel):
+    start: str = "05:00"  # local farm time, HH:MM
+    end: str = "09:00"
+
+
+class AutoIrrigation(BaseModel):
+    """Automatic irrigation for one zone, driven by its soil moisture sensors."""
+    enabled: bool = False
+    start_below: Optional[float] = Field(default=None, ge=1, le=95)  # None: the zone's "low" threshold
+    mode: Literal["to_target", "fixed"] = "to_target"
+    duration_min: int = Field(default=20, ge=1, le=360)  # fixed mode; fallback while learning
+    max_duration_min: int = Field(default=60, ge=1, le=360)
+    windows: list[TimeWindow] = Field(default_factory=lambda: [TimeWindow(start="05:00", end="09:00"),
+                                                               TimeWindow(start="19:00", end="22:00")])
+    skip_rain_mm: Optional[float] = Field(default=5.0, ge=0, le=200)  # None: never skip for rain
+    rain_probability: float = Field(default=60, ge=0, le=100)
+    max_runs_per_day: int = Field(default=2, ge=1, le=24)
+    min_interval_h: float = Field(default=4, ge=0, le=72)
+    max_litres_per_day: Optional[float] = Field(default=None, ge=0)
+    stop_at_target: bool = True
+
+
 class Zone(BaseModel):
     id: str
     name: str
@@ -96,6 +118,7 @@ class Zone(BaseModel):
     pressure_max_bar: float = 4.2
     user_created: bool = False
     notes: str = ""
+    auto: AutoIrrigation = Field(default_factory=AutoIrrigation)
 
 
 class Device(BaseModel):

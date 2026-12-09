@@ -444,6 +444,19 @@ def evaluate(s: "FarmService") -> list[Condition]:
                 technical={"code": "TANK_LOW", "level_pct": level},
             ))
 
+    # ------------------------------------------------------------------ automatic irrigation
+    for zid, zone in s.zones.items():
+        if zone.auto.enabled and s.zone_metrics.get(zid, {}).get("moisture") is None:
+            out.append(Condition(
+                key=f"auto_blind:{zid}", rule="auto_irrigation_blocked", severity="warning",
+                title=f"{zone.name}: automatic irrigation on hold",
+                description=(f"Automatic irrigation is switched on for {zone.name}, but none of its soil moisture "
+                             "sensors gives a valid reading, so it will not water automatically."),
+                suggested_action="Check the zone's moisture sensors, or water it by hand or with a schedule meanwhile.",
+                target_type="zone", target_id=zid, zone_id=zid,
+                technical={"code": "AUTO_NO_MOISTURE"},
+            ))
+
     # ------------------------------------------------------------------ maintenance
     notice = settings.maintenance_notice_days * DAY
     for d in devices.values():

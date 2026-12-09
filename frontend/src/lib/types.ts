@@ -133,7 +133,24 @@ export interface Zone {
     last_irrigation_end: number | null
     last_irrigation_litres: number | null
     next_scheduled: number | null
+    auto: { status: string | null; runs_today: number; last_start: number | null; start_level: number } | null
   }
+  auto: AutoIrrigation
+}
+
+export interface AutoIrrigation {
+  enabled: boolean
+  start_below: number | null
+  mode: 'to_target' | 'fixed'
+  duration_min: number
+  max_duration_min: number
+  windows: { start: string; end: string }[]
+  skip_rain_mm: number | null
+  rain_probability: number
+  max_runs_per_day: number
+  min_interval_h: number
+  max_litres_per_day: number | null
+  stop_at_target: boolean
 }
 
 export interface Alert {

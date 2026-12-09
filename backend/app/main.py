@@ -34,6 +34,7 @@ from .engine import monitoring, scenarios
 from .engine.controller import ControlError
 from .engine.scheduler import describe_repeat
 from .models import (
+    AutoIrrigation,
     ChannelConfig,
     CropProfile,
     Position,
@@ -1199,6 +1200,31 @@ def register_routes(app: FastAPI) -> None:
         s.log_event("config_changed", f"Zone updated: {updated.name}", f"Changed by {user.name}", zone_id=zone_id)
         s.audit(user.name, "zone.update", zone_id, True, "")
         return updated.model_dump()
+
+    @app.put("/api/zones/{zone_id}/auto")
+    async def zone_auto(request: Request, zone_id: str, body: AutoIrrigation, user: User = Depends(require("manager"))):
+        s = svc(request)
+        z = s.zones.get(zone_id)
+        if z is None:
+            raise HTTPException(404, "Zone not found")
+        for w in body.windows:
+            for t in (w.start, w.end):
+                if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+                    raise HTTPException(400, "Times must be HH:MM (24-hour)")
+        if body.max_duration_min < (body.duration_min if body.mode == "fixed" else 1):
+            raise HTTPException(400, "The maximum duration must be at least the fixed duration")
+        target = s.zone_thresholds(zone_id)["moisture_target"]
+        if body.mode == "to_target" and body.start_below is not None and body.start_below >= target:
+            raise HTTPException(400, f"The start level must be below the zone's moisture target ({target:.0f}%)")
+        was = z.auto.enabled
+        z.auto = body
+        s.persist_config("zone", z)
+        if body.enabled != was:
+            s.log_event("config_changed", f"Automatic irrigation {'on' if body.enabled else 'off'}: {z.name}",
+                        f"By {user.name}.", zone_id=zone_id)
+        s.audit(user.name, "zone.auto", zone_id, True, json.dumps(body.model_dump())[:400])
+        s.after_command()
+        return z.model_dump()
 
     @app.delete("/api/zones/{zone_id}")
     async def delete_zone(request: Request, zone_id: str, user: User = Depends(require("manager"))):

@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 from . import config, seed
 from .db import Database
 from .layout import MAINS, first_id, main_circuit
-from .engine import monitoring, recommendations
+from .engine import autoirrigation, monitoring, recommendations
 from .engine.alerts import AlertEngine
 from .engine.controller import IrrigationController
 from .engine.reporting import ReportingService
@@ -397,6 +397,8 @@ class FarmService:
         self._account_usage(dt)
         self.scheduler.tick(prev, self.now)
         self.controller.tick()
+        if not self.backfilling:
+            autoirrigation.tick(self)
         self._expire_commands()
         self._update_valve_runtime()
         self._compute_zone_metrics()
@@ -1075,6 +1077,7 @@ class FarmService:
                     "last_irrigation_end": zrt.get("last_irrigation_end"),
                     "last_irrigation_litres": zrt.get("last_irrigation_litres"),
                     "next_scheduled": min(sched_next) if sched_next else None,
+                    "auto": autoirrigation.status(self, z) if z.auto.enabled else None,
                 },
             })
         schedules = []

@@ -129,7 +129,7 @@ class IrrigationController:
             zrt["last_irrigation_start"] = s.now
             s.log_event("irrigation_started", f"Irrigation started: {zone.name}",
                         f"{len(opened)} of {len(targets)} valves opened for {duration_min:g} min "
-                        f"({'schedule' if source == 'schedule' else 'started by ' + user}).",
+                        f"({'schedule' if source == 'schedule' else 'automatic irrigation' if source == 'auto' else 'started by ' + user}).",
                         zone_id=zone_id, data={"schedule_id": schedule_id, "duration_min": duration_min})
         else:
             s.log_event("irrigation_failed", f"Irrigation could not start: {zone.name}",

@@ -12,9 +12,9 @@ import type { Health, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 export function ZoneStatusBadge({ zone }: { zone: Zone }) {
-  if (zone.runtime.paused) return <Badge tone="gray">{_t('Paused')}</Badge>
-  if (zone.metrics.status === 'irrigating') return <Badge tone="blue">{_t('Irrigating')}</Badge>
-  return <Badge tone="gray">{_t('Idle')}</Badge>
+  const auto = zone.auto?.enabled ? <Badge tone="green" title={_t(zone.runtime.auto?.status ?? 'Automatic irrigation is on')}>{_t('Auto')}</Badge> : null
+  const main = zone.runtime.paused ? <Badge tone="gray">{_t('Paused')}</Badge> : zone.metrics.status === 'irrigating' ? <Badge tone="blue">{_t('Irrigating')}</Badge> : <Badge tone="gray">{_t('Idle')}</Badge>
+  return auto ? <span className="inline-flex gap-1">{main}{auto}</span> : main
 }
 
 export function ZoneCard({ zone }: { zone: Zone }) {
