@@ -87,6 +87,12 @@ def evaluate_zone(s: "FarmService", z: Zone) -> tuple[bool, str, Optional[int]]:
         used = s.zone_metrics.get(z.id, {}).get("litres_today", 0)
         if used >= rule.max_litres_per_day:
             return False, f"Daily water cap reached ({used:,.0f} of {rule.max_litres_per_day:,.0f} L)", None
+    if rule.respect_budget and (z.budget_m3_month or z.budget_m3_season):
+        from . import water
+        for b in water.budget_conditions(s):
+            if b["zone"].id == z.id and b["pct"] >= 100:
+                period = "monthly" if b["kind"] == "month" else "season"
+                return False, f"Stopped: the {period} water budget is used up ({b['used']:,.0f} of {b['budget']:,.0f} m³)", None
     if rule.skip_rain_mm is not None:
         rain = s.weather.rain_expected(s.now, 24)
         if rain["mm"] >= rule.skip_rain_mm and rain["probability"] >= rule.rain_probability:

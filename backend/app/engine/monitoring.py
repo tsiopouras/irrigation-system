@@ -444,6 +444,23 @@ def evaluate(s: "FarmService") -> list[Condition]:
                 technical={"code": "TANK_LOW", "level_pct": level},
             ))
 
+    # ------------------------------------------------------------------ water budgets
+    from . import water
+    cur = s.settings.currency
+    for b in water.budget_conditions(s):
+        z, over = b["zone"], b["pct"] >= 100
+        period = "this month" if b["kind"] == "month" else "this season"
+        out.append(Condition(
+            key=f"budget_{b['kind']}:{z.id}", rule="water_budget", severity="warning",
+            title=(f"{z.name}: water budget exceeded ({period})" if over else f"{z.name}: water budget almost used ({period})"),
+            description=(f"{z.name} has used {b['used']:,.1f} m³ of its {b['budget']:,.0f} m³ budget {period} "
+                         f"({b['pct']:.0f}%, about {cur}{water.cost(s, b['used'] * 1000)['total_cost']:,.2f})."),
+            suggested_action=("Check for leaks or over-long runs, shorten schedules or automatic irrigation, or raise "
+                              "the budget if the crop needs more."),
+            target_type="zone", target_id=z.id, zone_id=z.id,
+            technical={"code": "WATER_BUDGET", "kind": b["kind"], "used_m3": round(b["used"], 2), "budget_m3": b["budget"]},
+        ))
+
     # ------------------------------------------------------------------ automatic irrigation
     for zid, zone in s.zones.items():
         if zone.auto.enabled and s.zone_metrics.get(zid, {}).get("moisture") is None:

@@ -404,6 +404,11 @@ class RenameFarmBody(BaseModel):
     default: bool = False
 
 
+class BudgetBody(BaseModel):
+    month_m3: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    season_m3: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+
+
 class AckBody(BaseModel):
     ok: bool = True
     position: Optional[Literal["open", "closed"]] = None
@@ -1226,6 +1231,27 @@ def register_routes(app: FastAPI) -> None:
         s.after_command()
         return z.model_dump()
 
+    @app.get("/api/water")
+    async def water_summary(request: Request, period: str = "month", start: Optional[float] = None,
+                            end: Optional[float] = None):
+        from .engine import water
+        s = svc(request)
+        s.flush()
+        return water.summary(s, period, start, end)
+
+    @app.put("/api/zones/{zone_id}/budget")
+    async def zone_budget(request: Request, zone_id: str, body: BudgetBody, user: User = Depends(require("manager"))):
+        s = svc(request)
+        z = s.zones.get(zone_id)
+        if z is None:
+            raise HTTPException(404, "Zone not found")
+        z.budget_m3_month, z.budget_m3_season = body.month_m3, body.season_m3
+        s.persist_config("zone", z)
+        s._budget_cache = None
+        s.audit(user.name, "zone.budget", zone_id, True, f"month {body.month_m3} m³, season {body.season_m3} m³")
+        s.after_command()
+        return z.model_dump()
+
     @app.delete("/api/zones/{zone_id}")
     async def delete_zone(request: Request, zone_id: str, user: User = Depends(require("manager"))):
         s = svc(request)
@@ -1396,6 +1422,11 @@ def register_routes(app: FastAPI) -> None:
         new = Settings.model_validate(merged)
         if not 0 < new.low_battery_critical < new.low_battery_warning <= 100:
             raise HTTPException(400, "Battery thresholds must satisfy 0 < critical < warning ≤ 100")
+        if min(new.water_price_per_m3, new.pump_kwh_per_m3, new.electricity_price_per_kwh) < 0:
+            raise HTTPException(400, "Prices cannot be negative")
+        if not re.fullmatch(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", new.season_start):
+            raise HTTPException(400, "The season start is MM-DD, e.g. 03-01")
+        s._budget_cache = None
         s.settings = new
         s.save_settings()
         if "weather_source" in body:  # fetch (or drop) the real forecast now

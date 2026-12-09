@@ -13,6 +13,8 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Optional
 
+from . import water
+
 if TYPE_CHECKING:  # pragma: no cover
     from ..service import FarmService
 
@@ -94,7 +96,8 @@ class ReportingService:
             pct_target = (litres / (target * days) * 100) if target else None
             zones_out.append({
                 "zone_id": zid, "zone_name": zone.name, "crop": s.crops[zone.crop_id].name if zone.crop_id in s.crops else zone.crop_id,
-                "area_ha": zone.area_ha, "litres": round(litres), "irrigation_events": len(starts),
+                "area_ha": zone.area_ha, "litres": round(litres), "cost": water.cost(s, litres),
+                "irrigation_events": len(starts),
                 "irrigation_minutes": round(minutes), "moisture": trend,
                 "alerts": len([a for a in zalerts if a["severity"] != "info"]),
                 "faults": len(faults), "unresolved_faults": len(unresolved),
@@ -135,6 +138,9 @@ class ReportingService:
                 "metered_to_zones_litres": round(total_zone_l),
                 "unaccounted_litres": round(unmetered),
                 "unaccounted_percent": round(unmetered / total * 100, 1) if total else 0.0,
+                "total_cost": water.cost(s, total)["total_cost"],
+                "unaccounted_cost": water.cost(s, unmetered)["total_cost"],
+                "currency": s.settings.currency,
                 "irrigation_events": sum(z["irrigation_events"] for z in zones_out),
                 "irrigation_minutes": sum(z["irrigation_minutes"] for z in zones_out),
                 "days": round(days, 2),
@@ -290,12 +296,13 @@ class ReportingService:
         for k, v in r["totals"].items():
             w.writerow([k, v])
         w.writerow([])
-        w.writerow(["Zone", "Crop", "Area (ha)", "Water (L)", "% of target", "Irrigation events",
+        w.writerow(["Zone", "Crop", "Area (ha)", "Water (L)", "Cost", "% of target", "Irrigation events",
                     "Irrigation minutes", "Moisture start %", "Moisture end %", "Trend", "Faults",
                     "Unresolved faults", "Summary"])
         for z in r["zones"]:
             m = z["moisture"]
-            w.writerow([z["zone_name"], z["crop"], z["area_ha"], z["litres"], z["percent_of_target"],
+            w.writerow([z["zone_name"], z["crop"], z["area_ha"], z["litres"], (z.get("cost") or {}).get("total_cost"),
+                        z["percent_of_target"],
                         z["irrigation_events"], z["irrigation_minutes"], m["start"], m["end"], m["trend"],
                         z["faults"], z["unresolved_faults"], z["summary"]])
         w.writerow([])
@@ -355,16 +362,19 @@ class ReportingService:
         ]
         t = r["totals"]
         story += [Paragraph("Totals", h2), table([
-            ["Total water", "Attributed to zones", "Unaccounted", "Irrigation events", "Irrigation time"],
+            ["Total water", "Attributed to zones", "Unaccounted", "Water + energy cost", "Irrigation events",
+             "Irrigation time"],
             [f"{t['water_litres']:,} L", f"{t['metered_to_zones_litres']:,} L",
-             f"{t['unaccounted_litres']:,} L ({t['unaccounted_percent']}%)", t["irrigation_events"],
+             f"{t['unaccounted_litres']:,} L ({t['unaccounted_percent']}%)",
+             f"{t.get('currency', '')}{t.get('total_cost', 0):,.2f}", t["irrigation_events"],
              f"{t['irrigation_minutes']:,} min"],
         ]), Spacer(1, 6)]
-        rows = [["Zone", "Water (L)", "% target", "Runs", "Moisture", "Faults"]]
+        rows = [["Zone", "Water (L)", "Cost", "% target", "Runs", "Moisture", "Faults"]]
         for z in r["zones"]:
             m = z["moisture"]
             mt = "no data" if m["start"] is None else f"{m['start']:.0f}% → {m['end']:.0f}% ({m['trend']})"
             rows.append([z["zone_name"], f"{z['litres']:,}",
+                         f"{t.get('currency', '')}{(z.get('cost') or {}).get('total_cost', 0):,.2f}",
                          f"{z['percent_of_target']}%" if z["percent_of_target"] is not None else "—",
                          z["irrigation_events"], mt, f"{z['faults']} ({z['unresolved_faults']} open)"])
         story += [Paragraph("Zones", h2), table(rows), Spacer(1, 6)]

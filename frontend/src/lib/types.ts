@@ -300,6 +300,11 @@ export interface Settings {
   alert_resolve_delay_min: number
   maintenance_notice_days: number
   weather_source: 'auto' | 'simulated'
+  currency: string
+  water_price_per_m3: number
+  pump_kwh_per_m3: number
+  electricity_price_per_kwh: number
+  season_start: string
   notification_channels: Record<string, { enabled: boolean; min_severity: Severity; target: string }>
 }
 

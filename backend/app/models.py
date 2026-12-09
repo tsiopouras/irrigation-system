@@ -102,6 +102,7 @@ class AutoIrrigation(BaseModel):
     min_interval_h: float = Field(default=4, ge=0, le=72)
     max_litres_per_day: Optional[float] = Field(default=None, ge=0)
     stop_at_target: bool = True
+    respect_budget: bool = True  # stop watering automatically once a water budget is used up
 
 
 class Zone(BaseModel):
@@ -119,6 +120,8 @@ class Zone(BaseModel):
     user_created: bool = False
     notes: str = ""
     auto: AutoIrrigation = Field(default_factory=AutoIrrigation)
+    budget_m3_month: Optional[float] = Field(default=None, ge=0)
+    budget_m3_season: Optional[float] = Field(default=None, ge=0)
 
 
 class Device(BaseModel):
@@ -245,6 +248,12 @@ class ChannelConfig(BaseModel):
 class Settings(BaseModel):
     offline_after_min: int = 5
     weather_source: Literal["auto", "simulated"] = "auto"  # auto: real forecast for farms with a location
+    # water and energy costs
+    currency: str = "€"
+    water_price_per_m3: float = 0.35
+    pump_kwh_per_m3: float = 0.4  # electricity the pumps use per cubic metre delivered
+    electricity_price_per_kwh: float = 0.20
+    season_start: str = "03-01"  # MM-DD: the irrigation season used for season budgets
     low_battery_warning: float = 20
     low_battery_critical: float = 8
     leak_threshold_lpm: float = 15
