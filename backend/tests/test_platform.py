@@ -361,3 +361,28 @@ def test_message_validation_and_dedup(api: Api):
                       readings={"soil_moisture": 40})
     assert api.s.ingest(m) is True
     assert api.s.ingest(m.model_copy()) is False
+
+
+def test_closing_valves_does_not_raise_unexpected_flow(normal_api: Api):
+    """Residual flow reported in the step a valve closes is not a leak."""
+    normal_api.post("/api/control/zones/Z-NF/start", {"confirm": True, "duration_min": 3})
+    for _ in range(8):
+        normal_api.advance(1)
+        assert "unexpected_flow" not in normal_api.rules()
+    normal_api.post("/api/control/zones/Z-SF/start", {"confirm": True, "duration_min": 30})
+    normal_api.advance(2)
+    normal_api.post("/api/control/zones/Z-SF/stop", {"confirm": True})
+    for _ in range(6):
+        normal_api.advance(1)
+        assert "unexpected_flow" not in normal_api.rules()
+
+
+def test_intermittent_link_raises_one_alert_not_repeated_disconnects(normal_api: Api):
+    normal_api.post("/api/admin/faults", {"fault": "intermittent", "device_id": "SM-05"})
+    start = normal_api.s.now
+    normal_api.advance(12 * 60)
+    raised = [a for a in normal_api.get("/api/alerts?limit=500")
+              if "SM-05" in a["device_ids"] and a["created_at"] >= start]
+    rules = [a["rule"] for a in raised]
+    assert "intermittent_comm" in rules
+    assert rules.count("device_offline") <= 1, rules

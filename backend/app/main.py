@@ -469,8 +469,9 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/alerts")
     async def list_alerts(request: Request, status: Optional[str] = None, severity: Optional[str] = None,
                           zone_id: Optional[str] = None, q: Optional[str] = None,
+                          since: Optional[float] = None, until: Optional[float] = None,
                           limit: int = Query(200, le=2000)):
-        return svc(request).alerts.query(status, severity, zone_id, q, limit)
+        return svc(request).alerts.query(status, severity, zone_id, q, limit, since, until)
 
     @app.post("/api/alerts/{alert_id}/acknowledge")
     async def ack_alert(request: Request, alert_id: str, user: User = Depends(require("technician"))):

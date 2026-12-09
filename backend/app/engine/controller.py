@@ -34,6 +34,8 @@ class IrrigationController:
         target = "open" if action == "open" else "closed"
         prev_desired = rt.get("desired", "closed")
         rt["desired"] = target
+        if target == "closed" and prev_desired != "closed":
+            rt["closed_at"] = s.now  # flow takes a moment to stop after a valve closes
         result = s.provider.send_command(
             DeviceCommand(device_id=valve_id, action=action, requested_by=user, reason=reason),  # type: ignore[arg-type]
             s.now,

@@ -420,7 +420,9 @@ class FarmService:
             interval = max(self._interval(d), self.last_dt)
             limit = max(offline_after, 2.5 * interval)
             if rt["connection"] == "intermittent":
-                limit *= 3  # a known-flaky link gets more tolerance before it is called offline
+                # A known-flaky link gets much more tolerance before it is called offline, so it
+                # raises one "unreliable communication" alert instead of repeated disconnects.
+                limit = max(limit * 6, 30 * 60)
             prev = rt["connection"]
             if self.now - rt["last_seen"] > limit:
                 rt["connection"] = "offline"
@@ -431,11 +433,16 @@ class FarmService:
                 continue
             window_start = max(self.now - HOUR, self.rate_epoch)
             span = self.now - window_start
-            if span >= 20 * 60 and interval <= 120:
+            if span >= 20 * 60 and interval <= 600:
                 received = sum(1 for t in rt["recv"] if t > window_start)
                 expected = span / interval
                 rt["missed_pct"] = max(0.0, (1 - received / expected) * 100) if expected else 0.0
-                rt["connection"] = "intermittent" if rt["missed_pct"] > 25 else "online"
+                if self.now - rt["last_seen"] <= interval + self.last_dt:
+                    # only a device that is still talking (with gaps) is "intermittent"; one that
+                    # has gone silent keeps its state until it crosses the offline limit
+                    rt["connection"] = "intermittent" if rt["missed_pct"] > 25 else "online"
+                elif prev in ("unknown", "offline"):
+                    rt["connection"] = "online"
             else:
                 rt["connection"] = "online" if prev in ("unknown", "offline") else prev
 
@@ -901,7 +908,8 @@ class FarmService:
         crit = [a for a in open_alerts if a.severity == "critical"]
         warn = [a for a in open_alerts if a.severity == "warning"]
         if crit:
-            health, text = "critical", f"{len(crit)} critical issue{'s' if len(crit) != 1 else ''} need attention now"
+            health, text = "critical", (f"{len(crit)} critical issue{'s need' if len(crit) != 1 else ' needs'} attention now"
+                                  + (f", plus {len(warn)} warning{'s' if len(warn) != 1 else ''}" if warn else ""))
         elif warn:
             health, text = "warning", f"{len(warn)} warning{'s' if len(warn) != 1 else ''} to review"
         else:

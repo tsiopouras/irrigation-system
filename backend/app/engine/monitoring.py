@@ -23,6 +23,9 @@ HOUR = 3600.0
 DAY = 86400.0
 
 
+# Seconds after a close command during which residual flow is expected and not a fault.
+CLOSE_GRACE_S = 150
+
 @dataclass
 class Condition:
     key: str
@@ -311,7 +314,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
                 zone_id=v.zone_id, device_ids=[v.id], target_id=v.id,
                 technical={"code": "VALVE_STUCK_OPEN", "desired": desired, "reported": pos, "flow_lpm": flow},
             ))
-        elif desired == "closed" and pos == "closed" and flow > 3:
+        elif desired == "closed" and pos == "closed" and flow > 3 and now - (r.get("closed_at") or 0) >= CLOSE_GRACE_S:
             out.append(Condition(
                 key=f"unexpected_flow:{v.id}", rule="unexpected_flow", severity="critical",
                 title=f"Unexpected water flow — {v.name.split(' — ')[0]} may be leaking or stuck open",

@@ -1,0 +1,485 @@
+import clsx from 'clsx'
+import L from 'leaflet'
+import { Check, Layers, Move, PenLine, Plus, Trash2, Undo2, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { MapContainer, Marker, Polygon, Polyline, Rectangle, Tooltip, useMap, useMapEvents } from 'react-leaflet'
+import { Link, useSearchParams } from 'react-router-dom'
+import { DeviceDetailBody } from '../components/DeviceDrawer'
+import { ZoneButtons } from '../components/controls'
+import { draftFrom, ZoneFormModal } from '../components/ZoneForm'
+import { Badge, Button, HEALTH_TONE, HealthBadge, KeyValue, MoistureBar, Select, SimTag } from '../components/ui'
+import { api } from '../lib/api'
+import { deviceReading, fmtTime, litres, num, TYPE_LABEL } from '../lib/format'
+import { runAction, useCan, useSnap, useStore } from '../lib/store'
+import type { Device, DeviceType, Health, Zone } from '../lib/types'
+import { ZoneStatusBadge } from './Overview'
+
+type LayerKey = 'zones' | 'pipes' | 'valves' | 'sensors' | 'water' | 'infra' | 'alerts'
+const LAYERS: { key: LayerKey; label: string }[] = [
+  { key: 'zones', label: 'Zones' },
+  { key: 'pipes', label: 'Pipes' },
+  { key: 'valves', label: 'Valves' },
+  { key: 'sensors', label: 'Sensors' },
+  { key: 'water', label: 'Pumps & tank' },
+  { key: 'infra', label: 'Weather & gateway' },
+  { key: 'alerts', label: 'Problems only' },
+]
+
+const LAYER_OF: Record<DeviceType, LayerKey> = {
+  valve: 'valves',
+  soil_moisture_sensor: 'sensors',
+  temperature_sensor: 'sensors',
+  humidity_sensor: 'sensors',
+  flow_meter: 'sensors',
+  pressure_sensor: 'sensors',
+  pump: 'water',
+  tank: 'water',
+  weather_station: 'infra',
+  gateway: 'infra',
+}
+
+const GLYPH: Record<DeviceType, string> = {
+  valve: 'V',
+  soil_moisture_sensor: 'M',
+  temperature_sensor: 'T',
+  humidity_sensor: 'H',
+  flow_meter: 'F',
+  pressure_sensor: 'P',
+  pump: '⚙',
+  tank: '▤',
+  weather_station: '☁',
+  gateway: '⌁',
+}
+
+/** Farm coordinates are metres on a local grid: x east, y north. Leaflet's CRS.Simple uses [lat, lng] = [y, x]. */
+const ll = (x: number, y: number): [number, number] => [y, x]
+
+function deviceIcon(d: Device, selected: boolean, editing: boolean) {
+  const st = d.runtime.status
+  const isValve = d.type === 'valve'
+  const open = isValve && d.runtime.readings.position === 'open'
+  const big = d.type === 'pump' || d.type === 'tank' || d.type === 'gateway' || d.type === 'weather_station'
+  const size = big ? 26 : 20
+  const fill = isValve ? (open ? '#1f6f9f' : '#ffffff') : '#ffffff'
+  const text = isValve && open ? '#ffffff' : '#374151'
+  const ring = HEALTH_TONE[st].hex
+  const html = `<div class="${st === 'critical' ? 'pulse-critical' : ''}" style="width:${size}px;height:${size}px;border-radius:${isValve ? '4px' : '50%'};background:${fill};border:2.5px solid ${st === 'ok' ? (isValve ? '#1f6f9f' : '#4b5563') : ring};display:flex;align-items:center;justify-content:center;font:600 ${big ? 13 : 10}px/1 Inter,system-ui,sans-serif;color:${text};box-shadow:${selected ? '0 0 0 3px #f59e0b' : '0 1px 2px rgba(0,0,0,.25)'};${st === 'offline' ? 'opacity:.6;border-style:dashed;' : ''}${editing ? 'cursor:move;' : ''}">${GLYPH[d.type]}</div>`
+  return L.divIcon({ html, className: 'map-marker', iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
+}
+
+function zoneStyle(z: Zone, selected: boolean) {
+  const h: Health = z.metrics.health
+  const color = h === 'ok' ? '#2f7a4a' : HEALTH_TONE[h].hex
+  const irrigating = z.metrics.status === 'irrigating'
+  return {
+    color: selected ? '#f59e0b' : color,
+    weight: selected ? 3 : 1.5,
+    fillColor: irrigating ? '#2b87bd' : h === 'ok' ? '#6fae7f' : color,
+    fillOpacity: irrigating ? 0.3 : h === 'ok' ? 0.18 : 0.22,
+    dashArray: z.runtime.paused ? '6 4' : undefined,
+  }
+}
+
+function FitBounds({ w, h }: { w: number; h: number }) {
+  const map = useMap()
+  useEffect(() => {
+    const fit = () => map.fitBounds([[0, 0], [h, w]], { padding: [16, 16] })
+    fit()
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize()
+    })
+    ro.observe(map.getContainer())
+    return () => ro.disconnect()
+  }, [map, w, h])
+  return null
+}
+
+function ClickCapture({ onClick }: { onClick: (x: number, y: number) => void }) {
+  useMapEvents({
+    click(e) {
+      onClick(Math.round(e.latlng.lng), Math.round(e.latlng.lat))
+    },
+  })
+  return null
+}
+
+type Selection = { kind: 'zone' | 'device'; id: string } | null
+type DrawState = { target: 'new' | string; points: [number, number][] } | null
+
+export default function MapPage() {
+  const snap = useSnap()
+  const canEdit = useCan('manager')
+  const toast = useStore((s) => s.toast)
+  const [params, setParams] = useSearchParams()
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ zones: true, pipes: true, valves: true, sensors: true, water: true, infra: true, alerts: false })
+  const [sel, setSel] = useState<Selection>(null)
+  const [editLayout, setEditLayout] = useState(false)
+  const [draw, setDraw] = useState<DrawState>(null)
+  const [newZonePoly, setNewZonePoly] = useState<[number, number][] | null>(null)
+  const [showLayers, setShowLayers] = useState(false)
+  const W = snap.farm.width_m
+  const H = snap.farm.height_m
+
+  useEffect(() => {
+    if (params.get('draw') === '1' && canEdit) {
+      setDraw({ target: 'new', points: [] })
+      params.delete('draw')
+      setParams(params, { replace: true })
+    }
+  }, [params, setParams, canEdit])
+
+  const visibleDevices = useMemo(
+    () => snap.devices.filter((d) => layers[LAYER_OF[d.type]] && (!layers.alerts || d.runtime.status !== 'ok')),
+    [snap.devices, layers],
+  )
+
+  const zoneOfPipe = (circuit: string, path: [number, number][]) => {
+    // A pipe is "flowing" when any open valve sits near its end point.
+    const end = path[path.length - 1]
+    return snap.devices.some((d) => d.type === 'valve' && d.runtime.readings.position === 'open' && Math.hypot(d.position.x - end[0], d.position.y - end[1]) < 40 && (!d.circuit || d.circuit === circuit))
+  }
+  const circuitFlowing = (circuit: string) => snap.devices.some((d) => d.type === 'pump' && d.circuit === circuit && d.runtime.readings.running && (d.runtime.readings.flow as number) > 0)
+
+  const moveDevice = async (d: Device, x: number, y: number) => {
+    x = Math.max(0, Math.min(W, x))
+    y = Math.max(0, Math.min(H, y))
+    await runAction(() => api.put(`/api/devices/${d.id}`, { position: { x, y, lat: null, lng: null } }), { success: `${d.name} moved`, failure: 'Could not move the device' })
+  }
+
+  const onMapClick = (x: number, y: number) => {
+    if (draw) {
+      if (x < 0 || y < 0 || x > W || y > H) return toast({ tone: 'warning', title: 'Outside the farm', message: 'Zone points must be inside the farm boundary.' })
+      setDraw({ ...draw, points: [...draw.points, [x, y]] })
+    } else setSel(null)
+  }
+
+  const finishDraw = async () => {
+    if (!draw || draw.points.length < 3) return
+    if (draw.target === 'new') {
+      setNewZonePoly(draw.points)
+      setDraw(null)
+      return
+    }
+    const z = snap.zones.find((x) => x.id === draw.target)
+    if (!z) return setDraw(null)
+    const ok = await runAction(() => api.put(`/api/zones/${z.id}`, { ...draftFrom(z), polygon: draw.points }), { success: `${z.name}: boundary updated`, failure: 'Boundary could not be saved' })
+    if (ok) setDraw(null)
+  }
+
+  const selZone = sel?.kind === 'zone' ? snap.zones.find((z) => z.id === sel.id) : undefined
+  const selDevice = sel?.kind === 'device' ? snap.devices.find((d) => d.id === sel.id) : undefined
+
+  return (
+    <div className="-mx-3 -mt-4 flex h-[calc(100dvh-3.5rem-4rem)] flex-col sm:-mx-5 lg:h-[calc(100dvh-3.5rem)] lg:flex-row">
+      {/* Zone list */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-gray-200 bg-white xl:flex">
+        <div className="border-b border-gray-100 px-3 py-2.5">
+          <h1 className="text-sm font-semibold">Farm map</h1>
+          <p className="text-xs text-gray-500">Schematic layout on a local grid (metres). Not GPS surveyed.</p>
+        </div>
+        <ul className="flex-1 divide-y divide-gray-100 overflow-y-auto">
+          {snap.zones.map((z) => (
+            <li key={z.id}>
+              <button onClick={() => setSel({ kind: 'zone', id: z.id })} className={clsx('w-full px-3 py-2 text-left hover:bg-gray-50', sel?.id === z.id && 'bg-brand-50')}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm font-medium">{z.name}</span>
+                  <HealthBadge status={z.metrics.health} />
+                </div>
+                <div className="mt-0.5 flex items-center justify-between text-xs text-gray-500">
+                  <span>{z.crop_name}</span>
+                  <span className="num">
+                    {num(z.metrics.moisture, 0)}% · {z.metrics.status === 'irrigating' ? <span className="text-water-700">irrigating</span> : z.runtime.paused ? 'paused' : 'idle'}
+                  </span>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {canEdit && (
+          <div className="border-t border-gray-100 p-3">
+            <Button variant="primary" size="sm" className="w-full" icon={<Plus className="h-4 w-4" />} onClick={() => { setSel(null); setDraw({ target: 'new', points: [] }) }} disabled={!!draw}>
+              Draw new zone
+            </Button>
+          </div>
+        )}
+      </aside>
+
+      {/* Map */}
+      <div className="relative min-h-0 flex-1">
+        <MapContainer
+          crs={L.CRS.Simple}
+          bounds={[[0, 0], [H, W]]}
+          minZoom={-2}
+          maxZoom={3}
+          zoomSnap={0.25}
+          maxBounds={[[-150, -150], [H + 150, W + 150]]}
+          attributionControl={false}
+          className={clsx('h-full w-full', draw && 'cursor-crosshair')}
+        >
+          <FitBounds w={W} h={H} />
+          <ClickCapture onClick={onMapClick} />
+          <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: '#9ca3af', weight: 1, fillColor: '#f7f8f4', fillOpacity: 1, interactive: false }} />
+          {snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />}
+
+          {layers.zones &&
+            snap.zones.map((z) => (
+              <Polygon
+                key={z.id + z.polygon.join()}
+                positions={z.polygon.map(([x, y]) => ll(x, y))}
+                pathOptions={zoneStyle(z, sel?.id === z.id)}
+                eventHandlers={{ click: (e) => { if (draw) return; L.DomEvent.stopPropagation(e); setSel({ kind: 'zone', id: z.id }) } }}
+                interactive={!draw}
+              >
+                <Tooltip permanent direction="center" className="zone-label">
+                  {z.name} · {num(z.metrics.moisture, 0)}%
+                </Tooltip>
+              </Polygon>
+            ))}
+
+          {layers.pipes &&
+            snap.pipes.map((p) => {
+              const flowing = circuitFlowing(p.circuit) && (p.kind === 'main' || zoneOfPipe(p.circuit, p.path))
+              return (
+                <Polyline
+                  key={p.id}
+                  positions={p.path.map(([x, y]) => ll(x, y))}
+                  pathOptions={{ color: flowing ? '#1f6f9f' : '#94a3b8', weight: p.kind === 'main' ? 4 : 2.5, dashArray: flowing ? '8 4' : undefined, className: flowing ? 'irrigating-path' : undefined, interactive: false }}
+                />
+              )
+            })}
+
+          {visibleDevices.map((d) => (
+            <Marker
+              key={d.id + (editLayout ? '-e' : '')}
+              position={ll(d.position.x, d.position.y)}
+              icon={deviceIcon(d, sel?.id === d.id, editLayout)}
+              draggable={editLayout}
+              eventHandlers={{
+                click: () => !draw && setSel({ kind: 'device', id: d.id }),
+                dragend: (e) => {
+                  const p = (e.target as L.Marker).getLatLng()
+                  moveDevice(d, Math.round(p.lng), Math.round(p.lat))
+                },
+              }}
+            >
+              <Tooltip direction="top" offset={[0, -10]}>
+                <div className="text-xs">
+                  <div className="font-semibold">{d.name}</div>
+                  <div>{deviceReading(d)}</div>
+                  {d.runtime.status !== 'ok' && <div style={{ color: HEALTH_TONE[d.runtime.status].hex }}>{d.runtime.status_text}</div>}
+                </div>
+              </Tooltip>
+            </Marker>
+          ))}
+
+          {draw && draw.points.length > 0 && (
+            <>
+              <Polyline positions={[...draw.points, ...(draw.points.length > 2 ? [draw.points[0]] : [])].map(([x, y]) => ll(x, y))} pathOptions={{ color: '#f59e0b', weight: 2.5, dashArray: '6 4' }} />
+              {draw.points.map(([x, y], i) => (
+                <Marker key={i} position={ll(x, y)} icon={L.divIcon({ html: '<div style="width:10px;height:10px;border-radius:50%;background:#f59e0b;border:2px solid #fff"></div>', className: 'map-marker', iconSize: [10, 10], iconAnchor: [5, 5] })} />
+              ))}
+            </>
+          )}
+        </MapContainer>
+
+        {/* Toolbar */}
+        <div className="pointer-events-none absolute inset-x-2 top-2 z-[500] flex flex-wrap items-start justify-between gap-2">
+          <div className="pointer-events-auto flex flex-wrap gap-2">
+            <div className="relative">
+              <Button size="sm" icon={<Layers className="h-4 w-4" />} onClick={() => setShowLayers(!showLayers)}>
+                Layers
+              </Button>
+              {showLayers && (
+                <div className="absolute top-full left-0 mt-1 w-48 rounded-md border border-gray-200 bg-white p-2 shadow-lg">
+                  {LAYERS.map((l) => (
+                    <label key={l.key} className="flex items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-gray-50">
+                      <input type="checkbox" checked={layers[l.key]} onChange={(e) => setLayers({ ...layers, [l.key]: e.target.checked })} className="accent-brand-700" />
+                      {l.label}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            {canEdit && !draw && (
+              <>
+                <Button size="sm" variant={editLayout ? 'primary' : 'secondary'} icon={<Move className="h-4 w-4" />} onClick={() => setEditLayout(!editLayout)}>
+                  {editLayout ? 'Done moving' : 'Move devices'}
+                </Button>
+                <Button size="sm" className="xl:hidden" icon={<Plus className="h-4 w-4" />} onClick={() => { setSel(null); setDraw({ target: 'new', points: [] }) }}>
+                  New zone
+                </Button>
+              </>
+            )}
+          </div>
+          <span className="pointer-events-auto hidden rounded bg-white/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">Schematic, simulated layout · 1 grid unit = 1 m</span>
+        </div>
+
+        {editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-gray-900/85 px-3 py-1.5 text-xs text-white">Drag a marker to its installed position. Changes are saved immediately.</div>}
+
+        {draw && (
+          <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(34rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-white p-2.5 shadow-lg">
+            <PenLine className="h-4 w-4 text-amber-600" />
+            <span className="flex-1 text-sm">
+              {draw.target === 'new' ? 'New zone' : `Redraw ${snap.zones.find((z) => z.id === draw.target)?.name}`}: click the map to add corner points ({draw.points.length} so far, at least 3).
+            </span>
+            <Button size="sm" variant="ghost" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDraw({ ...draw, points: draw.points.slice(0, -1) })} disabled={!draw.points.length}>
+              Undo
+            </Button>
+            <Button size="sm" icon={<X className="h-4 w-4" />} onClick={() => setDraw(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" icon={<Check className="h-4 w-4" />} onClick={finishDraw} disabled={draw.points.length < 3}>
+              Finish
+            </Button>
+          </div>
+        )}
+
+        {/* Legend */}
+        <div className="absolute right-2 bottom-2 z-[400] hidden rounded-md border border-gray-200 bg-white/95 p-2 text-[11px] text-gray-600 shadow-sm md:block">
+          <div className="mb-1 font-semibold text-gray-800">Legend</div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+            <span><b>V</b> valve (blue = open)</span>
+            <span><b>M</b> soil moisture</span>
+            <span><b>T</b>/<b>H</b> temp / humidity</span>
+            <span><b>F</b>/<b>P</b> flow / pressure</span>
+            <span><span style={{ color: '#2f7a4a' }}>■</span> normal</span>
+            <span><span style={{ color: '#ea7a0c' }}>■</span> warning</span>
+            <span><span style={{ color: '#dc2626' }}>■</span> critical</span>
+            <span><span style={{ color: '#2b87bd' }}>■</span> irrigating</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Detail panel */}
+      {(selZone || selDevice) && (
+        <aside className="max-h-[55%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-4 py-2.5">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold">{selZone?.name ?? selDevice?.name}</div>
+              <div className="text-xs text-gray-500">{selZone ? `${selZone.crop_name} · ${num(selZone.area_ha, 2)} ha` : selDevice && `${selDevice.id} · ${TYPE_LABEL[selDevice.type]}`}</div>
+            </div>
+            <button onClick={() => setSel(null)} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Close panel">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="p-4">
+            {selZone && <ZonePanel zone={selZone} onRedraw={() => { setDraw({ target: selZone.id, points: [] }); }} onDeleted={() => setSel(null)} onSelectDevice={(id) => setSel({ kind: 'device', id })} />}
+            {selDevice && (
+              <div className="space-y-4">
+                {canEdit && <AssignZone device={selDevice} />}
+                <DeviceDetailBody device={selDevice} compact />
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {newZonePoly && <ZoneFormModal open polygon={newZonePoly} onClose={() => setNewZonePoly(null)} onSaved={(z) => setSel({ kind: 'zone', id: z.id })} />}
+    </div>
+  )
+}
+
+function AssignZone({ device }: { device: Device }) {
+  const snap = useSnap()
+  const change = (zid: string) =>
+    runAction(() => api.put(`/api/devices/${device.id}`, zid ? { zone_id: zid } : { clear_zone: true }), { success: zid ? 'Device assigned to zone' : 'Device unassigned' })
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <span className="shrink-0 text-gray-600">Zone</span>
+      <Select value={device.zone_id ?? ''} onChange={(e) => change(e.target.value)}>
+        <option value="">Not assigned (shared equipment)</option>
+        {snap.zones.map((z) => (
+          <option key={z.id} value={z.id}>
+            {z.name}
+          </option>
+        ))}
+      </Select>
+    </label>
+  )
+}
+
+function ZonePanel({ zone, onRedraw, onDeleted, onSelectDevice }: { zone: Zone; onRedraw: () => void; onDeleted: () => void; onSelectDevice: (id: string) => void }) {
+  const snap = useSnap()
+  const canEdit = useCan('manager')
+  const confirm = useStore((s) => s.confirm)
+  const [editing, setEditing] = useState(false)
+  const m = zone.metrics
+  const devices = snap.devices.filter((d) => d.zone_id === zone.id)
+  const alerts = snap.alerts.filter((a) => a.zone_id === zone.id && a.status !== 'resolved')
+  const remove = async () => {
+    if (!(await confirm({ title: `Delete ${zone.name}?`, message: 'The zone and its schedules are removed. Its devices stay on the map, unassigned.', confirmLabel: 'Delete zone', tone: 'danger' }))) return
+    if (await runAction(() => api.del(`/api/zones/${zone.id}`), { success: 'Zone deleted' })) onDeleted()
+  }
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="flex flex-wrap gap-2">
+        <HealthBadge status={m.health} />
+        <ZoneStatusBadge zone={zone} />
+        <SimTag />
+      </div>
+      {m.health !== 'ok' && <p className={clsx('rounded-md p-2 text-sm', HEALTH_TONE[m.health].bg, HEALTH_TONE[m.health].text)}>{m.health_text}</p>}
+      <div>
+        <div className="mb-1 flex justify-between text-xs text-gray-500">
+          <span>Soil moisture</span>
+          <span className="num text-base font-semibold text-gray-900">{num(m.moisture, 0)}%</span>
+        </div>
+        <MoistureBar value={m.moisture} th={zone.thresholds_effective} />
+      </div>
+      <KeyValue
+        items={[
+          ['Flow now', `${num(m.flow, 0)} L/min`],
+          ['Water today', litres(m.litres_today)],
+          ['Valves open', `${m.open_valves.length} of ${m.valve_count}`],
+          ['Temperature', `${num(m.temperature, 1)} °C`],
+          ['Humidity', `${num(m.humidity, 0)}%`],
+          ['Pressure', m.pressure === null ? '—' : `${num(m.pressure, 2)} bar`],
+          ['Next run', zone.runtime.next_scheduled ? fmtTime(zone.runtime.next_scheduled) : 'none'],
+        ]}
+      />
+      <ZoneButtons zone={zone} compact />
+      {alerts.length > 0 && (
+        <div>
+          <div className="mb-1 text-xs font-medium text-gray-500">Active alerts</div>
+          <ul className="space-y-1">
+            {alerts.map((a) => (
+              <li key={a.id} className={clsx('rounded px-2 py-1 text-xs', a.severity === 'critical' ? 'bg-red-50 text-red-700' : a.severity === 'warning' ? 'bg-orange-50 text-orange-700' : 'bg-gray-50 text-gray-700')}>
+                {a.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div>
+        <div className="mb-1 text-xs font-medium text-gray-500">Equipment in this zone ({devices.length})</div>
+        <div className="flex flex-wrap gap-1">
+          {devices.map((d) => (
+            <button key={d.id} onClick={() => onSelectDevice(d.id)} className="inline-flex items-center gap-1 rounded border border-gray-200 px-1.5 py-0.5 text-xs hover:bg-gray-50">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: HEALTH_TONE[d.runtime.status].hex }} />
+              {d.id}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+        <Link to={`/zones/${zone.id}`} className="text-sm font-medium text-water-700 hover:underline">
+          Open zone page →
+        </Link>
+      </div>
+      {canEdit && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setEditing(true)}>
+            Edit settings
+          </Button>
+          <Button size="sm" icon={<PenLine className="h-3.5 w-3.5" />} onClick={onRedraw}>
+            Redraw boundary
+          </Button>
+          <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove}>
+            Delete
+          </Button>
+        </div>
+      )}
+      {zone.user_created && <Badge>Created by a user</Badge>}
+      {editing && <ZoneFormModal open zone={zone} onClose={() => setEditing(false)} />}
+    </div>
+  )
+}
