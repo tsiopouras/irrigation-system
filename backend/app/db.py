@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS commands (
     data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_commands_device ON commands (device_id, status);
+CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, ts REAL NOT NULL, data TEXT NOT NULL);
 """
 
 HISTORY_TABLES = (
@@ -75,6 +76,7 @@ HISTORY_TABLES = (
     "reports",
     "audit_log",
     "commands",
+    "deliveries",
 )
 
 

@@ -233,57 +233,168 @@ interface ChannelInfo {
   enabled: boolean
   min_severity: Severity
   target: string
+  config: Record<string, string>
+  send_resolved: boolean
+  fields: string[]
+}
+
+const CHANNEL_HELP: Record<string, string> = {
+  telegram: 'Create a bot with @BotFather in Telegram and paste its token. Recipients are chat ids: send your bot a message, then get your id from @userinfobot (group ids start with -100).',
+  email: 'Any SMTP server. Gmail: smtp.gmail.com, port 587, STARTTLS, your address and an app password (Google account → Security → App passwords). Recipients: email addresses separated by commas.',
+  sms: 'Sent through Twilio (twilio.com): account SID, auth token and the Twilio number to send from. Recipients: phone numbers in international form (+30…). SMS costs money per message, so it is set to critical alerts only.',
+  webhook: 'Each alert is POSTed as JSON to this address. With a secret, the body is signed (HMAC-SHA256 in the X-Signature-SHA256 header).',
+}
+const FIELD_LABEL: Record<string, string> = {
+  bot_token: 'Bot token',
+  smtp_host: 'SMTP server',
+  smtp_port: 'Port',
+  security: 'Security',
+  username: 'User name',
+  password: 'Password',
+  sender: 'From address',
+  account_sid: 'Account SID',
+  auth_token: 'Auth token',
+  from_number: 'Send from (number)',
+  secret: 'Signing secret (optional)',
+}
+const SECRET = new Set(['bot_token', 'password', 'auth_token', 'secret'])
+
+interface Delivery {
+  id: string
+  ts: number
+  channel: string
+  subject: string
+  target: string
+  status: 'queued' | 'sent' | 'retrying' | 'failed' | 'skipped'
+  detail: string
 }
 
 function Notifications() {
   const isAdmin = useCan('admin')
-  const { data } = useHistory<{ channels: ChannelInfo[] }>('/api/settings', 15000)
+  const snap = useSnap()
+  const { data } = useHistory<{ channels: ChannelInfo[]; deliveries: Delivery[]; browser: boolean }>('/api/settings', 5000)
   const [edits, setEdits] = useState<Record<string, ChannelInfo>>({})
-  const save = (c: ChannelInfo) =>
-    runAction(() => api.put('/api/settings', { notification_channels: { [c.key]: { enabled: c.enabled, min_severity: c.min_severity, target: c.target } } }), { success: `${c.title.split(' (')[0]} saved` })
+  const [url, setUrl] = useState<string | null>(null)
+  const save = async (c: ChannelInfo) => {
+    const ok = await runAction(() => api.put('/api/settings', { notification_channels: { [c.key]: { enabled: c.enabled, min_severity: c.min_severity, target: c.target, config: c.config, send_resolved: c.send_resolved } } }), { success: `${c.title} saved` })
+    if (ok) setEdits((e) => { const n = { ...e }; delete n[c.key]; return n })
+  }
+  const test = (key: string) => runAction(() => api.post(`/api/notifications/test/${key}`, {}), { success: 'Test message sent', failure: 'The test message was not sent' })
   return (
-    <Card title="Notification channels" subtitle="Where alerts are delivered. Only in-app notifications are active in this demo; the others are prepared for future connection.">
-      {_tx(!isAdmin && <ReadOnlyNote role="administrator" />)}
-      <div className="space-y-3">
-        {(data?.channels ?? []).map((orig) => {
-          const c = edits[orig.key] ?? orig
-          const set = (p: Partial<ChannelInfo>) => setEdits({ ...edits, [orig.key]: { ...c, ...p } })
-          return (
-            <div key={c.key} className="rounded-md border border-gray-200 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-sm font-medium">{_tx(c.title)}</div>
-                {_tx(c.implemented ? <Badge tone="green">{_t('Active')}</Badge> : <Badge>{_t('Not connected')}</Badge>)}
-              </div>
-              <div className="mt-2 grid gap-2 sm:grid-cols-[auto_12rem_1fr_auto] sm:items-end">
-                <label className="flex items-center gap-1.5 pb-2 text-sm">
-                  <input type="checkbox" className="accent-brand-700" checked={c.enabled} disabled={!isAdmin} onChange={(e) => set({ enabled: e.target.checked })} />{' '}{_t('Enabled')}
-                </label>
-                <Field label="Send alerts from">
-                  <Select value={c.min_severity} disabled={!isAdmin} onChange={(e) => set({ min_severity: e.target.value as Severity })}>
-                    <option value="info">{_t('Information and above')}</option>
-                    <option value="warning">{_t('Warnings and above')}</option>
-                    <option value="critical">{_t('Critical only')}</option>
-                  </Select>
-                </Field>
-                {_tx(c.key !== 'in_app' ? (
-                  <Field label={c.key === 'email' ? 'Recipients' : c.key === 'webhook' ? 'Endpoint URL' : 'Device group'}>
-                    <Input value={c.target} disabled={!isAdmin} onChange={(e) => set({ target: e.target.value })} placeholder={_tx(c.key === 'email' ? 'name@example.com' : '')} />
+    <div className="space-y-4">
+      {data?.browser && (
+        <p className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">{_t('This copy runs only in your browser, so it cannot send messages. Alerts are still shown in the app. Telegram, email and SMS work with the server version.')}</p>
+      )}
+      <Card title="Notification channels" subtitle="Where alerts are sent besides the app">
+        {_tx(!isAdmin && <ReadOnlyNote role="administrator" />)}
+        <Field label="Address of this app (for links in messages)" hint="e.g. https://farm.example.com" className="mb-3 max-w-md">
+          <div className="flex gap-2">
+            <Input value={url ?? snap.settings.public_url ?? ''} disabled={!isAdmin} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
+            {isAdmin && url !== null && (
+              <Button size="sm" onClick={async () => { if (await runAction(() => api.put('/api/settings', { public_url: url.trim() }), { success: 'Saved' })) setUrl(null) }}>
+                {_t('Save')}
+              </Button>
+            )}
+          </div>
+        </Field>
+        <div className="space-y-3">
+          {(data?.channels ?? []).map((orig) => {
+            const c = edits[orig.key] ?? orig
+            const set = (p: Partial<ChannelInfo>) => setEdits({ ...edits, [orig.key]: { ...c, ...p } })
+            const setCfg = (k: string, v: string) => set({ config: { ...c.config, [k]: v } })
+            return (
+              <div key={c.key} className="rounded-md border border-gray-200 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-medium">{_tx(c.title)}</div>
+                  <Badge tone={c.enabled ? 'green' : 'gray'}>{_t(c.enabled ? 'On' : 'Off')}</Badge>
+                </div>
+                {CHANNEL_HELP[c.key] && <p className="mt-1 text-xs text-gray-600">{_t(CHANNEL_HELP[c.key])}</p>}
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="flex items-center gap-1.5 text-sm sm:col-span-2 lg:col-span-4">
+                    <input type="checkbox" className="accent-brand-700" checked={c.enabled} disabled={!isAdmin} onChange={(e) => set({ enabled: e.target.checked })} /> {_t('Enabled')}
+                  </label>
+                  <Field label="Send alerts from">
+                    <Select value={c.min_severity} disabled={!isAdmin} onChange={(e) => set({ min_severity: e.target.value as Severity })}>
+                      <option value="info">{_t('Information and above')}</option>
+                      <option value="warning">{_t('Warnings and above')}</option>
+                      <option value="critical">{_t('Critical only')}</option>
+                    </Select>
                   </Field>
-                ) : (
-                  <span />
-                ))}
-                {_tx(isAdmin && (
-                  <Button size="sm" onClick={() => save(c)} disabled={!edits[orig.key]}>
-                    {_t('Save')}
-                  </Button>
-                ))}
+                  {c.key !== 'in_app' && (
+                    <Field label={c.key === 'email' ? 'Recipients' : c.key === 'webhook' ? 'Endpoint URL' : c.key === 'telegram' ? 'Chat ids' : 'Phone numbers'} className="lg:col-span-3">
+                      <Input value={c.target} disabled={!isAdmin} onChange={(e) => set({ target: e.target.value })} placeholder={c.key === 'email' ? 'name@example.com' : c.key === 'telegram' ? '123456789' : c.key === 'sms' ? '+30…' : 'https://'} />
+                    </Field>
+                  )}
+                  {(c.fields ?? []).map((f) =>
+                    f === 'security' ? (
+                      <Field key={f} label={FIELD_LABEL[f]}>
+                        <Select value={c.config?.[f] || 'starttls'} disabled={!isAdmin} onChange={(e) => setCfg(f, e.target.value)}>
+                          <option value="starttls">STARTTLS</option>
+                          <option value="ssl">SSL/TLS</option>
+                          <option value="none">{_t('none')}</option>
+                        </Select>
+                      </Field>
+                    ) : (
+                      <Field key={f} label={FIELD_LABEL[f] ?? f}>
+                        <Input type={SECRET.has(f) ? 'password' : 'text'} autoComplete="off" value={c.config?.[f] ?? ''} disabled={!isAdmin} onChange={(e) => setCfg(f, e.target.value)} />
+                      </Field>
+                    ),
+                  )}
+                  {c.key !== 'in_app' && (
+                    <label className="flex items-center gap-1.5 text-sm sm:col-span-2">
+                      <input type="checkbox" className="accent-brand-700" checked={c.send_resolved} disabled={!isAdmin} onChange={(e) => set({ send_resolved: e.target.checked })} /> {_t('Also send when an alert is resolved')}
+                    </label>
+                  )}
+                </div>
+                {isAdmin && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button size="sm" variant="primary" onClick={() => save(c)} disabled={!edits[orig.key]}>
+                      {_t('Save')}
+                    </Button>
+                    {c.key !== 'in_app' && (
+                      <Button size="sm" onClick={() => test(c.key)} disabled={!!edits[orig.key] || data?.browser}>
+                        {_t('Send test')}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
-              {_tx(!c.implemented && c.enabled && <p className="mt-1.5 text-xs text-orange-700">{_t('Enabled, but no delivery service is configured: messages are logged as “would send” only.')}</p>)}
-            </div>
-          )
-        })}
-      </div>
-    </Card>
+            )
+          })}
+        </div>
+      </Card>
+      <Card title="Recently sent" bodyClass="p-0">
+        {(data?.deliveries ?? []).length === 0 ? (
+          <p className="p-4 text-sm text-gray-500">{_t('Nothing sent yet.')}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
+                <tr>
+                  <th className="px-4 py-2">{_t('Time')}</th>
+                  <th className="px-3 py-2">{_t('Channel')}</th>
+                  <th className="px-3 py-2">{_t('Message')}</th>
+                  <th className="px-3 py-2">{_t('Result')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {data!.deliveries.map((d) => (
+                  <tr key={d.id}>
+                    <td className="num px-4 py-1.5 text-xs text-gray-600">{new Date(d.ts * 1000).toLocaleString()}</td>
+                    <td className="px-3 py-1.5">{d.channel}</td>
+                    <td className="px-3 py-1.5 text-xs">{d.subject}</td>
+                    <td className="px-3 py-1.5 text-xs">
+                      <Badge tone={d.status === 'sent' ? 'green' : d.status === 'failed' ? 'red' : d.status === 'skipped' ? 'gray' : 'blue'}>{_t(`delivery ${d.status}`)}</Badge>
+                      {d.detail && <span className="ml-1 text-gray-600">{d.detail}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
   )
 }
 

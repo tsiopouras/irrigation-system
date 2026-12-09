@@ -242,7 +242,9 @@ class MaintenanceRecord(BaseModel):
 class ChannelConfig(BaseModel):
     enabled: bool = False
     min_severity: Severity = "warning"
-    target: str = ""
+    target: str = ""  # recipients: chat ids, email addresses, phone numbers or the webhook URL
+    config: dict[str, str] = Field(default_factory=dict)  # server, tokens ... (secrets never leave the server)
+    send_resolved: bool = True
 
 
 class Settings(BaseModel):
@@ -254,6 +256,7 @@ class Settings(BaseModel):
     pump_kwh_per_m3: float = 0.4  # electricity the pumps use per cubic metre delivered
     electricity_price_per_kwh: float = 0.20
     season_start: str = "03-01"  # MM-DD: the irrigation season used for season budgets
+    public_url: str = ""  # the app's address, for links in messages (e.g. https://farm.example.com)
     low_battery_warning: float = 20
     low_battery_critical: float = 8
     leak_threshold_lpm: float = 15
@@ -263,8 +266,9 @@ class Settings(BaseModel):
     notification_channels: dict[str, ChannelConfig] = Field(
         default_factory=lambda: {
             "in_app": ChannelConfig(enabled=True, min_severity="info"),
+            "telegram": ChannelConfig(enabled=False, min_severity="warning"),
             "email": ChannelConfig(enabled=False, min_severity="critical"),
-            "push": ChannelConfig(enabled=False, min_severity="critical"),
+            "sms": ChannelConfig(enabled=False, min_severity="critical", send_resolved=False),
             "webhook": ChannelConfig(enabled=False, min_severity="warning"),
         }
     )

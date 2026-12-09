@@ -63,6 +63,15 @@ JUMP_LIMITS = {"soil_moisture": 18.0, "temperature": 12.0, "humidity": 30.0, "pr
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 
+def public_settings(settings: Settings) -> dict[str, Any]:
+    """Settings as sent to the browser: channel secrets are masked."""
+    from .delivery import mask
+    d = settings.model_dump()
+    for ch in d.get("notification_channels", {}).values():
+        ch["config"] = mask(ch.get("config") or {})
+    return d
+
+
 class FarmService:
     def __init__(self, db: Database, backfill_days: Optional[int] = None,
                  real_now: Optional[float] = None):
@@ -78,7 +87,7 @@ class FarmService:
         self.provider.configure(list(self.zones.values()), list(self.devices.values()),
                                 list(self.crops.values()))
         self.dedup = Deduplicator()
-        self.notifier = NotificationService(db, self.settings)
+        self.notifier = NotificationService(db, self.settings, lambda: self.farm.name)
         self.alerts = AlertEngine(db, self.notifier, self.log_event)
         self.alerts.resolve_delay_s = self.settings.alert_resolve_delay_min * 60
         self.controller = IrrigationController(self)
@@ -1127,7 +1136,7 @@ class FarmService:
             "events": list(self.events_recent)[:30],
             "notifications": {"unread": self.notifier.unread_count(), "items": self.notifier.list(15)},
             "users": [u.model_dump() for u in self.users.values()],
-            "settings": self.settings.model_dump(),
+            "settings": public_settings(self.settings),
         }
 
     def _overview(self, open_alerts: list[Any]) -> dict[str, Any]:

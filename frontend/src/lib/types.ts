@@ -305,7 +305,8 @@ export interface Settings {
   pump_kwh_per_m3: number
   electricity_price_per_kwh: number
   season_start: string
-  notification_channels: Record<string, { enabled: boolean; min_severity: Severity; target: string }>
+  notification_channels: Record<string, { enabled: boolean; min_severity: Severity; target: string; config: Record<string, string>; send_resolved: boolean }>
+  public_url: string
 }
 
 export interface Snapshot {

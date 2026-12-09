@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from . import auth, config, farmsetup
 from .accounts import RANK as ACCOUNT_RANK, AccountStore, verify_password
 from .connectors import libelium as lb
+from .delivery import merge_secrets, recent as delivery_recent
 from .connectors import nodes as lbn
 from .db import Database
 from .engine import monitoring, scenarios
@@ -1407,17 +1408,22 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/settings")
     async def get_settings(request: Request):
         s = svc(request)
-        return {"settings": s.settings.model_dump(), "channels": s.notifier.describe(), "farm": s.farm.model_dump()}
+        from .service import public_settings
+        return {"settings": public_settings(s.settings), "channels": s.notifier.describe(), "farm": s.farm.model_dump(),
+                "deliveries": delivery_recent(s.db, 25), "browser": config.BROWSER}
 
     @app.put("/api/settings")
     async def put_settings(request: Request, body: dict[str, Any], user: User = Depends(require("admin"))):
         s = svc(request)
         merged = {**s.settings.model_dump(), **body}
         if "notification_channels" in body:
-            merged["notification_channels"] = {
-                **s.settings.model_dump()["notification_channels"],
-                **{k: ChannelConfig.model_validate(v).model_dump() for k, v in body["notification_channels"].items()},
-            }
+            old = s.settings.model_dump()["notification_channels"]
+            new_ch = {}
+            for k, v in body["notification_channels"].items():
+                cfg = ChannelConfig.model_validate({**old.get(k, {}), **v})
+                cfg.config = merge_secrets(cfg.config, (old.get(k) or {}).get("config") or {})
+                new_ch[k] = cfg.model_dump()
+            merged["notification_channels"] = {**old, **new_ch}
         from .models import Settings
         new = Settings.model_validate(merged)
         if not 0 < new.low_battery_critical < new.low_battery_warning <= 100:
@@ -1434,9 +1440,18 @@ def register_routes(app: FastAPI) -> None:
             if new.weather_source == "simulated":
                 s.weather.forget()
         s.log_event("config_changed", "Settings updated", f"By {user.name}")
-        s.audit(user.name, "settings.update", "settings", True, json.dumps(body)[:500])
+        safe = {k: v for k, v in body.items() if k != "notification_channels"}
+        s.audit(user.name, "settings.update", "settings", True, json.dumps(safe)[:500] if safe else "notification channels")
         s.version += 1
-        return s.settings.model_dump()
+        from .service import public_settings
+        return public_settings(s.settings)
+
+    @app.post("/api/notifications/test/{channel}")
+    async def test_channel(request: Request, channel: str, user: User = Depends(require("admin"))):
+        s = svc(request)
+        result = s.notifier.send_test(channel) if config.BROWSER else await asyncio.to_thread(s.notifier.send_test, channel)
+        s.audit(user.name, "notifications.test", channel, True, result)
+        return {"ok": True, "message": f"Test message {result}."}
 
     @app.put("/api/farm")
     async def put_farm(request: Request, body: FarmBody, user: User = Depends(require("admin"))):
