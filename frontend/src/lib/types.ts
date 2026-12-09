@@ -307,6 +307,10 @@ export interface Settings {
   season_start: string
   notification_channels: Record<string, { enabled: boolean; min_severity: Severity; target: string; config: Record<string, string>; send_resolved: boolean }>
   public_url: string
+  weekly_report_enabled: boolean
+  weekly_report_day: number
+  weekly_report_hour: number
+  weekly_report_to: string
 }
 
 export interface Snapshot {

@@ -57,7 +57,7 @@ def test_starts_when_dry_and_stops_at_target(farm: Api):
     farm.advance(2)
     z = zone(farm)
     assert z["runtime"]["run"] and z["runtime"]["run"]["source"] == "auto"
-    assert z["runtime"]["auto"]["runs_today"] == 1
+    assert z["runtime"]["auto"]["last_start"]  # (the daily count restarts at local midnight)
     assert any(e["type"] == "auto_started" for e in farm.get("/api/state")["events"])
     assert z["runtime"]["run"]["duration_min"] == 40  # a big, very dry zone: capped at the maximum
     farm.advance(45)

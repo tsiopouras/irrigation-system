@@ -71,13 +71,14 @@ Devices then send to `https://farm.example.com/api/device-api/messages`. A serve
 
 ## Backups
 
-Everything is in one SQLite file, `/data/irrigation.db`. Copy it while the server runs with:
+The server backs up every farm once a day into `/data/backups/<farm>/` and keeps the newest 14; the accounts go to `/data/backups/_accounts/`. **Settings → Farm → Backups** shows them, makes one on demand and downloads them. Copy that folder off the server now and then (another disk, cloud storage), so a broken disk does not take the backups with it.
 
-```bash
-sqlite3 /data/irrigation.db ".backup '/backups/irrigation-$(date +%F).db'"
-```
+Where the data lives:
 
-To restore, stop the server, put the file back as `/data/irrigation.db` and start it again.
+- the first farm: `/data/irrigation.db`; further farms: `/data/farms/<farm id>.db` (the list is in `/data/farms.json`);
+- accounts: `/data/accounts.db`.
+
+To restore a farm, stop the server, put the backup file in place of the farm's database (same file name) and start it again.
 
 ## Updating
 

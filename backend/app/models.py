@@ -257,6 +257,10 @@ class Settings(BaseModel):
     electricity_price_per_kwh: float = 0.20
     season_start: str = "03-01"  # MM-DD: the irrigation season used for season budgets
     public_url: str = ""  # the app's address, for links in messages (e.g. https://farm.example.com)
+    weekly_report_enabled: bool = False
+    weekly_report_day: int = Field(default=0, ge=0, le=6)  # 0 = Monday
+    weekly_report_hour: int = Field(default=7, ge=0, le=23)
+    weekly_report_to: str = ""  # empty: the email channel's recipients
     low_battery_warning: float = 20
     low_battery_critical: float = 8
     leak_threshold_lpm: float = 15

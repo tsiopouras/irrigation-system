@@ -1095,6 +1095,78 @@ function ManageFarms() {
   )
 }
 
+function BackupsAndReport() {
+  const snap = useSnap()
+  const isAdmin = useCan('admin')
+  const { data } = useHistory<{ backups: { name: string; size: number; created: number }[]; last_backup: number | null; keep: number; browser: boolean }>(isAdmin ? '/api/backups' : null, 30000)
+  const st = snap.settings
+  const [w, setW] = useState({ enabled: st.weekly_report_enabled, day: st.weekly_report_day, hour: st.weekly_report_hour, to: st.weekly_report_to })
+  if (!isAdmin) return null
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  const farmQ = snap.farm_ref ? `?farm=${encodeURIComponent(snap.farm_ref)}` : ''
+  return (
+    <>
+      <Card title="Backups" subtitle={data?.browser ? undefined : _t('A copy of this farm is made every day; the newest {a} are kept.', { a: _v(data?.keep ?? 14) })} className="mt-4">
+        {data?.browser ? (
+          <p className="text-sm text-gray-600">{_t('This copy runs in your browser and keeps the farm in the browser\'s storage. Daily backups are made by the server version.')}</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-gray-600">{_t('Last backup: {a}', { a: data?.last_backup ? new Date(data.last_backup * 1000).toLocaleString() : _t('none yet') })}</span>
+              <Button size="sm" onClick={() => runAction(() => api.post('/api/backups', {}), { success: 'Backup made' })}>
+                {_t('Back up now')}
+              </Button>
+            </div>
+            {(data?.backups.length ?? 0) > 0 && (
+              <ul className="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200 text-sm">
+                {data!.backups.slice(0, 7).map((b) => (
+                  <li key={b.name} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                    <span className="truncate">{new Date(b.created * 1000).toLocaleString()} · {Math.round(b.size / 1024).toLocaleString()} KB</span>
+                    <a className="shrink-0 text-xs font-medium text-water-700 hover:underline" href={`/api/backups/${encodeURIComponent(b.name)}${farmQ}`} download={b.name}>
+                      {_t('Download')}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-gray-500">{_t('To restore: stop the server, put the downloaded file in place of the farm\'s database (see docs/DEPLOY.md) and start it again.')}</p>
+          </>
+        )}
+      </Card>
+      <Card title="Weekly report by email" subtitle="The 7-day report with costs, as PDF and CSV, sent through the email channel" className="mt-4">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <label className="flex items-center gap-2 text-sm sm:col-span-4">
+            <input type="checkbox" className="accent-brand-700" checked={w.enabled} onChange={(e) => setW({ ...w, enabled: e.target.checked })} /> {_t('Send every week')}
+          </label>
+          <Field label="Day">
+            <Select value={w.day} onChange={(e) => setW({ ...w, day: Number(e.target.value) })}>
+              {days.map((d, i) => (
+                <option key={d} value={i}>
+                  {_t(d)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Hour (farm time)">
+            <Input type="number" min={0} max={23} value={w.hour} onChange={(e) => setW({ ...w, hour: Number(e.target.value) })} />
+          </Field>
+          <Field label="Recipients" hint="Empty: the email channel's recipients" className="sm:col-span-2">
+            <Input value={w.to} onChange={(e) => setW({ ...w, to: e.target.value })} placeholder="name@example.com" />
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => runAction(() => api.put('/api/settings', { weekly_report_enabled: w.enabled, weekly_report_day: w.day, weekly_report_hour: w.hour, weekly_report_to: w.to }), { success: 'Weekly report saved' })}>
+            {_t('Save')}
+          </Button>
+          <Button onClick={() => runAction(() => api.post('/api/reports/weekly/send', {}), { success: 'Weekly report sent', failure: 'The report was not sent' })} disabled={data?.browser}>
+            {_t('Send one now')}
+          </Button>
+        </div>
+      </Card>
+    </>
+  )
+}
+
 function Audit() {
   const can = useCan('manager')
   const { data, error } = useHistory<{ id: number; ts: number; user_id: string; action: string; target: string; ok: number; message: string }[]>(can ? '/api/audit?limit=200' : null, 5000)
@@ -1152,6 +1224,7 @@ export default function Settings() {
       </div>
       {_tx(tab === 'farm' && <FarmSettings />)}
       {tab === 'farm' && <ManageFarms />}
+      {tab === 'farm' && <BackupsAndReport />}
       {_tx(tab === 'thresholds' && <Thresholds />)}
       {_tx(tab === 'monitoring' && <MonitoringSettings />)}
       {_tx(tab === 'notifications' && <Notifications />)}

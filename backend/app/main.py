@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, farmsetup
+from . import auth, backup, config, farmsetup
 from .accounts import RANK as ACCOUNT_RANK, AccountStore, verify_password
 from .connectors import libelium as lb
 from .delivery import merge_secrets, recent as delivery_recent
@@ -115,12 +115,29 @@ async def refresh_weather(service: FarmService, url: str) -> None:
         service.weather_loaded(error=f"Forecast not reachable: {exc}")
 
 
+async def housekeeping(app: FastAPI) -> None:
+    registry: FarmRegistry = app.state.registry
+    for fid, s in list(registry.services.items()):
+        if backup.backup_due(s):
+            await asyncio.to_thread(backup.make_backup, registry, fid)
+            if fid == registry.default_id:
+                await asyncio.to_thread(backup.backup_accounts, registry, app.state.accounts.db)
+        if backup.weekly_due(s):
+            try:
+                backup.send_weekly(s)
+            except ValueError as exc:
+                s.log_event("report_sent", "Weekly report not sent", str(exc), severity="warning")
+                year, week, _ = datetime.fromtimestamp(s.now, s.tz).isocalendar()
+                s.db.set_kv("weekly_report_week", f"{year}-{week}")  # tried this week; not again until next
+
+
 async def tick_loop(app: FastAPI) -> None:
     registry: FarmRegistry = app.state.registry
     hub: Hub = app.state.hub
     last = time.monotonic()
     last_save = last
     weather_tasks: set[asyncio.Task] = set()
+    last_housekeeping = last
     while True:
         await asyncio.sleep(config.TICK_SECONDS)
         now = time.monotonic()
@@ -138,6 +155,12 @@ async def tick_loop(app: FastAPI) -> None:
                     await hub.send_farm(fid, service.snapshot())
             except Exception:  # noqa: BLE001 - keep the loop alive, report the error
                 log.exception("Simulation tick failed for farm %s", fid)
+        if now - last_housekeeping > 60:  # daily backups and weekly reports
+            last_housekeeping = now
+            try:
+                await housekeeping(app)
+            except Exception:  # noqa: BLE001
+                log.exception("Housekeeping failed")
         if now - last_save > 30:
             try:
                 registry.save_all()
@@ -1445,6 +1468,41 @@ def register_routes(app: FastAPI) -> None:
         s.version += 1
         from .service import public_settings
         return public_settings(s.settings)
+
+    # ------------------------------------------------------------ backups & weekly report
+    @app.get("/api/backups")
+    async def backups(request: Request, user: User = Depends(require("admin"))):
+        registry: FarmRegistry = request.app.state.registry
+        s = svc(request)
+        fid = s.farm_ref
+        return {"backups": [] if config.BROWSER else backup.list_backups(registry, fid),
+                "last_backup": s.db.get_kv("last_backup"), "keep": backup.KEEP, "browser": config.BROWSER}
+
+    @app.post("/api/backups")
+    async def make_backup_now(request: Request, user: User = Depends(require("admin"))):
+        if config.BROWSER:
+            raise HTTPException(400, "Backups are made by the server version")
+        s = svc(request)
+        b = await asyncio.to_thread(backup.make_backup, request.app.state.registry, s.farm_ref, f"by {user.name}")
+        s.audit(user.name, "backup.create", b["name"], True, "")
+        return {"ok": True, "message": f"Backup {b['name']} made.", "backup": b}
+
+    @app.get("/api/backups/{name}")
+    async def download_backup(request: Request, name: str, user: User = Depends(require("admin"))):
+        s = svc(request)
+        p = backup.backup_file(request.app.state.registry, s.farm_ref, name)
+        if p is None:
+            raise HTTPException(404, "Backup not found")
+        s.audit(user.name, "backup.download", name, True, "")
+        return FileResponse(p, media_type="application/octet-stream", filename=name)
+
+    @app.post("/api/reports/weekly/send")
+    async def send_weekly_now(request: Request, user: User = Depends(require("admin"))):
+        if config.BROWSER:
+            raise HTTPException(400, "Email needs the server version")
+        s = svc(request)
+        to = backup.send_weekly(s, user.name)
+        return {"ok": True, "message": f"Weekly report sent to {to}."}
 
     @app.post("/api/notifications/test/{channel}")
     async def test_channel(request: Request, channel: str, user: User = Depends(require("admin"))):
