@@ -35,3 +35,8 @@ npm-debug.log*
 *.log
 *.sqlite
 *.db
+
+# Local demo database (SQLite + WAL files)
+backend/data/
+*.db-wal
+*.db-shm

@@ -1,0 +1,233 @@
+"""Domain models.
+
+Persistent configuration (farm, zones, devices, crops, schedules, users, settings) is kept
+separate from volatile simulated state (readings, valve positions, faults). Configuration
+survives restarts and simulation resets; simulated state does not.
+
+Positions use local schematic metres (x east, y north from the farm's south-west corner).
+`lat`/`lng` are reserved for real GPS coordinates once equipment is surveyed. The demo farm
+is fictional and deliberately has no real-world coordinates.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+Severity = Literal["info", "warning", "critical"]
+HealthStatus = Literal["ok", "warning", "critical", "offline", "unknown"]
+DeviceType = Literal[
+    "valve",
+    "soil_moisture_sensor",
+    "temperature_sensor",
+    "humidity_sensor",
+    "flow_meter",
+    "pressure_sensor",
+    "pump",
+    "tank",
+    "weather_station",
+    "gateway",
+]
+Measurement = Literal[
+    "soil_moisture", "soil_temperature", "air_temperature", "humidity", "flow", "pressure"
+]
+Role = Literal["admin", "manager", "technician", "viewer"]
+
+SENSOR_TYPES = {
+    "soil_moisture_sensor",
+    "temperature_sensor",
+    "humidity_sensor",
+    "flow_meter",
+    "pressure_sensor",
+}
+
+
+class Position(BaseModel):
+    x: float
+    y: float
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+class Farm(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    timezone: str = "UTC"
+    width_m: float
+    height_m: float
+    boundary: list[list[float]]
+    is_demo: bool = True
+    # Real-world anchor of the local (0,0) point once surveyed. None for the fictional demo.
+    geo_origin: Optional[dict[str, float]] = None
+
+
+class CropProfile(BaseModel):
+    id: str
+    name: str
+    moisture_critical_low: float = 20
+    moisture_low: float = 30
+    moisture_high: float = 65
+    moisture_target: float = 45
+    crop_coefficient: float = 1.0
+    daily_water_target_l_per_ha: float = 4000
+    notes: str = ""
+
+
+class ThresholdOverrides(BaseModel):
+    moisture_critical_low: Optional[float] = None
+    moisture_low: Optional[float] = None
+    moisture_high: Optional[float] = None
+    moisture_target: Optional[float] = None
+
+
+class Zone(BaseModel):
+    id: str
+    name: str
+    crop_id: str
+    polygon: list[list[float]]
+    area_ha: float
+    soil_type: str = "Loam"
+    environment: Literal["open_field", "greenhouse"] = "open_field"
+    thresholds: ThresholdOverrides = Field(default_factory=ThresholdOverrides)
+    daily_water_target_l: Optional[float] = None
+    pressure_min_bar: float = 1.8
+    pressure_max_bar: float = 4.2
+    user_created: bool = False
+    notes: str = ""
+
+
+class Device(BaseModel):
+    id: str
+    name: str
+    type: DeviceType
+    zone_id: Optional[str] = None
+    position: Position
+    install_location: str = ""
+    battery_powered: bool = False
+    measurement: Optional[Measurement] = None
+    unit: Optional[str] = None
+    normal_min: Optional[float] = None
+    normal_max: Optional[float] = None
+    comm: str = "LoRaWAN"
+    model: str = ""
+    firmware: str = ""
+    installed_at: float = 0
+    maintenance_interval_days: int = 180
+    last_maintenance_at: Optional[float] = None
+    nominal_flow_lpm: Optional[float] = None  # valves
+    circuit: Optional[str] = None  # pump that feeds this device
+    capacity_l: Optional[float] = None  # tanks
+    critical_device: bool = False
+    notes: str = ""
+
+
+class Pipe(BaseModel):
+    id: str
+    name: str
+    kind: Literal["main", "submain", "greenhouse"]
+    circuit: str
+    path: list[list[float]]
+
+
+class ScheduleRepeat(BaseModel):
+    type: Literal["weekly", "interval", "once"] = "weekly"
+    days: list[int] = Field(default_factory=list)  # 0 = Monday
+    every_days: int = 1
+    start_date: Optional[str] = None  # YYYY-MM-DD, anchor for interval / date for once
+
+
+class Schedule(BaseModel):
+    id: str
+    name: str
+    zone_id: str
+    valve_ids: list[str] = Field(default_factory=list)  # empty = every valve in the zone
+    start_time: str = "06:00"
+    duration_min: int = 20
+    repeat: ScheduleRepeat = Field(default_factory=ScheduleRepeat)
+    enabled: bool = True
+    # Only skips when the user explicitly enables it; never overrides schedules silently.
+    skip_if_rain: bool = False
+    rain_skip_mm: float = 5.0
+    created_at: float = 0
+    last_run_at: Optional[float] = None
+    last_result: Optional[str] = None
+
+
+class User(BaseModel):
+    id: str
+    name: str
+    role: Role
+    title: str = ""
+
+
+class Alert(BaseModel):
+    id: str
+    key: str
+    rule: str
+    severity: Severity
+    title: str
+    description: str
+    suggested_action: str
+    target_type: Literal["zone", "device", "system"]
+    target_id: Optional[str] = None
+    zone_id: Optional[str] = None
+    device_ids: list[str] = Field(default_factory=list)
+    status: Literal["active", "acknowledged", "resolved"] = "active"
+    created_at: float
+    updated_at: float
+    last_seen_at: float
+    acknowledged_at: Optional[float] = None
+    acknowledged_by: Optional[str] = None
+    resolved_at: Optional[float] = None
+    resolved_by: Optional[str] = None
+    resolution_note: Optional[str] = None
+    occurrences: int = 1
+    technical: dict[str, Any] = Field(default_factory=dict)
+    source: Literal["monitoring", "command", "event"] = "monitoring"
+
+
+class Event(BaseModel):
+    id: str
+    ts: float
+    type: str
+    severity: Severity = "info"
+    title: str
+    message: str = ""
+    zone_id: Optional[str] = None
+    device_id: Optional[str] = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class MaintenanceRecord(BaseModel):
+    id: str
+    device_id: str
+    ts: float
+    kind: str
+    note: str = ""
+    performed_by: str = ""
+
+
+class ChannelConfig(BaseModel):
+    enabled: bool = False
+    min_severity: Severity = "warning"
+    target: str = ""
+
+
+class Settings(BaseModel):
+    offline_after_min: int = 5
+    low_battery_warning: float = 20
+    low_battery_critical: float = 8
+    leak_threshold_lpm: float = 15
+    consumption_alert_factor: float = 1.5
+    alert_resolve_delay_min: int = 5
+    maintenance_notice_days: int = 7
+    notification_channels: dict[str, ChannelConfig] = Field(
+        default_factory=lambda: {
+            "in_app": ChannelConfig(enabled=True, min_severity="info"),
+            "email": ChannelConfig(enabled=False, min_severity="critical"),
+            "push": ChannelConfig(enabled=False, min_severity="critical"),
+            "webhook": ChannelConfig(enabled=False, min_severity="warning"),
+        }
+    )
