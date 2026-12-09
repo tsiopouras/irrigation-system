@@ -71,6 +71,10 @@ def too_many_failures(ip: str) -> bool:
     return len(q) >= MAX_FAILURES
 
 
+def record_failure(ip: str) -> None:
+    _failures[ip].append(time.time())
+
+
 def check_password(ip: str, password: str) -> bool:
     ok = hmac.compare_digest(password.encode(), config.PASSWORD.encode())
     if not ok:

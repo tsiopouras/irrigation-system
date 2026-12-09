@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import auth, config, farmsetup
+from .accounts import RANK as ACCOUNT_RANK, AccountStore, verify_password
 from .connectors import libelium as lb
 from .connectors import nodes as lbn
 from .db import Database
@@ -59,18 +60,32 @@ class Hub:
 
     def __init__(self) -> None:
         self.clients: dict[WebSocket, str] = {}
+        self.accounts: dict[WebSocket, str] = {}  # signed-in account per socket (accounts mode)
+        self.account_store: Optional[AccountStore] = None
 
-    async def send_farm(self, farm_id: str, payload: str) -> None:
+    async def send_farm(self, farm_id: str, snapshot: dict[str, Any]) -> None:
         dead = []
+        cache: dict[Optional[str], str] = {}
         for ws, fid in list(self.clients.items()):
             if fid != farm_id:
                 continue
+            aid = self.accounts.get(ws)
+            if aid not in cache:
+                acc = self.account_store.get(aid) if (aid and self.account_store) else None
+                cache[aid] = json.dumps({"type": "state", "data": visible_snapshot(snapshot, acc)})
             try:
-                await ws.send_text(payload)
+                await ws.send_text(cache[aid])
             except Exception:  # noqa: BLE001
                 dead.append(ws)
         for ws in dead:
             self.clients.pop(ws, None)
+
+
+def visible_snapshot(snap: dict[str, Any], acc: Any) -> dict[str, Any]:
+    """Only list the farms this account may open."""
+    if acc is None:
+        return snap
+    return {**snap, "farms": [f for f in snap.get("farms", []) if acc.role_for(f["id"])]}
 
 
 def advance_realtime(service: FarmService, elapsed: float) -> None:
@@ -97,7 +112,7 @@ async def tick_loop(app: FastAPI) -> None:
             try:
                 advance_realtime(service, elapsed)
                 if fid in hub.clients.values():
-                    await hub.send_farm(fid, json.dumps({"type": "state", "data": service.snapshot()}))
+                    await hub.send_farm(fid, service.snapshot())
             except Exception:  # noqa: BLE001 - keep the loop alive, report the error
                 log.exception("Simulation tick failed for farm %s", fid)
         if now - last_save > 30:
@@ -120,8 +135,10 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
                         config.BACKFILL_DAYS)
         registry = FarmRegistry(path, backfill_days=backfill_days)
         app.state.registry = registry
+        app.state.accounts = AccountStore(registry.dir)
         app.state.service = registry.default()  # the default farm (kept for tools and tests)
         app.state.hub = Hub()
+        app.state.hub.account_store = app.state.accounts
         task = asyncio.create_task(tick_loop(app)) if autostart else None
         try:
             yield
@@ -131,6 +148,7 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             registry.close()
+            app.state.accounts.close()
 
     app = FastAPI(title="Smart Irrigation Platform (demo)", version="0.1.0", lifespan=lifespan)
 
@@ -148,9 +166,23 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
 
     @app.middleware("http")
     async def _sign_in(request: Request, call_next):
-        if auth.enabled() and not auth.is_open(request.url.path):
-            if not auth.valid(request.app.state.registry.default().db, request.cookies.get(auth.COOKIE)):
-                return JSONResponse(status_code=401, content={"detail": "Sign in required", "code": "login_required"})
+        path = request.url.path
+        accounts: AccountStore = request.app.state.accounts
+        if not auth.is_open(path):
+            if accounts.active():
+                acc = accounts.account_for(request.cookies.get(auth.COOKIE))
+                if acc is None:
+                    return JSONResponse(status_code=401, content={"detail": "Sign in required", "code": "login_required"})
+                registry: FarmRegistry = request.app.state.registry
+                fid = farm_id_of(request) or registry.default_id
+                if (fid in registry.services and acc.role_for(fid) is None
+                        and not path.startswith(("/api/accounts", "/api/account/", "/api/farms"))):
+                    return JSONResponse(status_code=403, content={"detail": "You have no access to this farm",
+                                                                  "code": "no_farm_access"})
+                request.state.account = acc
+            elif auth.enabled():
+                if not auth.valid(request.app.state.registry.default().db, request.cookies.get(auth.COOKIE)):
+                    return JSONResponse(status_code=401, content={"detail": "Sign in required", "code": "login_required"})
         return await call_next(request)
 
     register_routes(app)
@@ -169,10 +201,15 @@ def svc(request: Request) -> FarmService:
 
 
 async def current_user(request: Request, x_user_id: Optional[str] = Header(default=None)) -> User:
-    """Demo authentication: the UI sends the selected demo user in `X-User-Id`.
-
-    Production must replace this with real authentication (sessions / OAuth / JWT).
-    """
+    """The signed-in account with its role on this farm; without accounts, the demo user chosen
+    in the interface (`X-User-Id`)."""
+    acc = getattr(request.state, "account", None)
+    if acc is not None:
+        fid = farm_id_of(request) or request.app.state.registry.default_id
+        role = acc.role_for(fid)
+        if role is None:
+            raise HTTPException(403, "You have no access to this farm")
+        return User(id=acc.id, name=acc.name, role=role, title="Administrator" if acc.is_admin else "")
     s = svc(request)
     user = s.users.get(x_user_id or "u-admin")
     if user is None:
@@ -290,7 +327,31 @@ class TankBody(BaseModel):
 
 
 class LoginBody(BaseModel):
+    username: Optional[str] = Field(default=None, max_length=60)
     password: str = Field(max_length=500)
+
+
+class AccountBody(BaseModel):
+    username: str = Field(min_length=2, max_length=40)
+    name: str = Field(default="", max_length=80)
+    email: str = Field(default="", max_length=120)
+    password: str = Field(min_length=1, max_length=200)
+    is_admin: bool = False
+    access: dict[str, str] = Field(default_factory=dict)
+
+
+class AccountUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=80)
+    email: Optional[str] = Field(default=None, max_length=120)
+    password: Optional[str] = Field(default=None, max_length=200)
+    is_admin: Optional[bool] = None
+    disabled: Optional[bool] = None
+    access: Optional[dict[str, str]] = None
+
+
+class PasswordBody(BaseModel):
+    current: str = Field(max_length=200)
+    new: str = Field(max_length=200)
 
 
 class LibeliumNodeBody(BaseModel):
@@ -388,27 +449,130 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/api/state")
     async def state(request: Request):
-        return svc(request).snapshot()
+        return visible_snapshot(svc(request).snapshot(), getattr(request.state, "account", None))
 
     @app.get("/api/session")
     async def session(request: Request):
-        return {"required": auth.enabled(),
-                "signed_in": not auth.enabled() or auth.valid(svc(request).db, request.cookies.get(auth.COOKIE))}
+        accounts: AccountStore = request.app.state.accounts
+        registry: FarmRegistry = request.app.state.registry
+        if accounts.active():
+            acc = accounts.account_for(request.cookies.get(auth.COOKIE))
+            return {"mode": "accounts", "required": True, "signed_in": acc is not None,
+                    "account": acc.public() if acc else None,
+                    "farms": [f["id"] for f in registry.summary() if acc and acc.role_for(f["id"])],
+                    "default": registry.default_id, "browser": config.BROWSER}
+        return {"mode": "password" if auth.enabled() else "open", "required": auth.enabled(),
+                "signed_in": not auth.enabled() or auth.valid(registry.default().db, request.cookies.get(auth.COOKIE)),
+                "account": None, "farms": None, "default": registry.default_id, "browser": config.BROWSER}
+
+    def _set_session(request: Request, res: JSONResponse, token: str) -> None:
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        res.set_cookie(auth.COOKIE, token, max_age=config.SESSION_DAYS * 86400,
+                       httponly=True, samesite="lax", secure=secure, path="/")
 
     @app.post("/api/login")
     async def login(request: Request, body: LoginBody):
+        accounts: AccountStore = request.app.state.accounts
+        ip = request.client.host if request.client else "?"
+        if accounts.active():
+            if auth.too_many_failures(ip):
+                raise HTTPException(429, "Too many wrong passwords. Wait ten minutes and try again.")
+            acc = accounts.by_username(body.username or "")
+            if acc is None or acc.disabled or not verify_password(body.password, acc.password_hash):
+                auth.record_failure(ip)
+                raise HTTPException(401, "Wrong username or password")
+            accounts.touch_login(acc)
+            res = JSONResponse({"ok": True, "account": acc.public()})
+            _set_session(request, res, accounts.make_token(acc))
+            return res
         if not auth.enabled():
             return {"ok": True}
-        ip = request.client.host if request.client else "?"
         if auth.too_many_failures(ip):
             raise HTTPException(429, "Too many wrong passwords. Wait ten minutes and try again.")
         if not auth.check_password(ip, body.password):
             raise HTTPException(401, "Wrong password")
         res = JSONResponse({"ok": True})
-        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        res.set_cookie(auth.COOKIE, auth.make_token(svc(request).db), max_age=config.SESSION_DAYS * 86400,
-                       httponly=True, samesite="lax", secure=secure, path="/")
+        _set_session(request, res, auth.make_token(request.app.state.registry.default().db))
         return res
+
+    # ------------------------------------------------------------ accounts
+    def _account_admin(request: Request, x_user_id: Optional[str]) -> str:
+        """Who may manage accounts: an installation administrator, or (before accounts exist) the
+        demo administrator. Returns the name for the audit log."""
+        if config.BROWSER:
+            raise HTTPException(400, "Accounts need the server version: this copy runs only in your browser")
+        acc = getattr(request.state, "account", None)
+        if acc is not None:
+            if not acc.is_admin:
+                raise HTTPException(403, "Only an installation administrator can manage accounts")
+            return acc.name
+        demo = svc(request).users.get(x_user_id or "u-admin")
+        if demo is None or demo.role != "admin":
+            raise HTTPException(403, "Only an administrator can manage accounts")
+        return demo.name
+
+    @app.get("/api/accounts")
+    async def list_accounts(request: Request, x_user_id: Optional[str] = Header(default=None)):
+        _account_admin(request, x_user_id)
+        return {"accounts": [a.public() for a in request.app.state.accounts.all()],
+                "farms": [{"id": f["id"], "name": f["name"]} for f in request.app.state.registry.summary()],
+                "roles": list(ACCOUNT_RANK)}
+
+    @app.post("/api/accounts")
+    async def create_account(request: Request, body: AccountBody, x_user_id: Optional[str] = Header(default=None)):
+        by = _account_admin(request, x_user_id)
+        accounts: AccountStore = request.app.state.accounts
+        first = not accounts.active()
+        acc = accounts.create(body.username, body.name, body.password, body.email, body.is_admin or first,
+                              _check_access(request, body.access))
+        request.app.state.registry.default().audit(by, "account.create", acc.username, True, acc.name)
+        res = JSONResponse({"ok": True, "account": acc.public(), "first": first,
+                            "message": f"Account {acc.username} created."})
+        if first:  # accounts are on from now: sign the person who created the first one in
+            _set_session(request, res, accounts.make_token(acc))
+        return res
+
+    @app.put("/api/accounts/{account_id}")
+    async def update_account(request: Request, account_id: str, body: AccountUpdate,
+                             x_user_id: Optional[str] = Header(default=None)):
+        by = _account_admin(request, x_user_id)
+        changes = body.model_dump(exclude_none=True)
+        if "access" in changes:
+            changes["access"] = _check_access(request, changes["access"])
+        acc = request.app.state.accounts.update(account_id, **changes)
+        request.app.state.registry.default().audit(by, "account.update", acc.username, True,
+                                                   ", ".join(k for k in changes if k != "password"))
+        return {"ok": True, "account": acc.public()}
+
+    @app.delete("/api/accounts/{account_id}")
+    async def delete_account(request: Request, account_id: str, x_user_id: Optional[str] = Header(default=None)):
+        by = _account_admin(request, x_user_id)
+        request.app.state.accounts.delete(account_id)
+        request.app.state.registry.default().audit(by, "account.delete", account_id, True, "")
+        return {"ok": True, "message": "Account deleted."}
+
+    @app.post("/api/account/password")
+    async def change_own_password(request: Request, body: PasswordBody):
+        acc = getattr(request.state, "account", None)
+        if acc is None:
+            raise HTTPException(400, "Sign in with an account first")
+        if not verify_password(body.current, acc.password_hash):
+            raise HTTPException(400, "The current password is wrong")
+        acc = request.app.state.accounts.update(acc.id, password=body.new)
+        res = JSONResponse({"ok": True, "message": "Password changed."})
+        _set_session(request, res, request.app.state.accounts.make_token(acc))  # stay signed in here
+        return res
+
+    def _check_access(request: Request, access: dict[str, str]) -> dict[str, str]:
+        registry: FarmRegistry = request.app.state.registry
+        out = {}
+        for fid, role in access.items():
+            if fid != "*" and fid not in registry.services:
+                raise HTTPException(400, f"Unknown farm {fid}")
+            if role not in ACCOUNT_RANK:
+                raise HTTPException(400, f"Unknown role {role}")
+            out[fid] = role
+        return out
 
     @app.post("/api/logout")
     async def logout():
@@ -419,23 +583,36 @@ def register_routes(app: FastAPI) -> None:
     @app.websocket("/api/ws")
     async def ws_endpoint(ws: WebSocket):
         registry: FarmRegistry = ws.app.state.registry
-        if auth.enabled() and not auth.valid(registry.default().db, ws.cookies.get(auth.COOKIE)):
+        accounts: AccountStore = ws.app.state.accounts
+        acc = None
+        if accounts.active():
+            acc = accounts.account_for(ws.cookies.get(auth.COOKIE))
+            if acc is None:
+                await ws.close(code=4401)
+                return
+        elif auth.enabled() and not auth.valid(registry.default().db, ws.cookies.get(auth.COOKIE)):
             await ws.close(code=4401)
             return
         fid = ws.query_params.get("farm") or registry.default_id
         if fid not in registry.services:
             fid = registry.default_id
+        if acc is not None and acc.role_for(fid) is None:
+            await ws.close(code=4403)
+            return
         await ws.accept()
         hub: Hub = ws.app.state.hub
         hub.clients[ws] = fid
         try:
             await ws.send_text(json.dumps({"type": "state", "data": registry.get(fid).snapshot()}))
+            if acc is not None:
+                hub.accounts[ws] = acc.id
             while True:
                 await ws.receive_text()  # keep-alive pings from the client
         except WebSocketDisconnect:
             pass
         finally:
             hub.clients.pop(ws, None)
+            hub.accounts.pop(ws, None)
 
     # ------------------------------------------------------------ history
     @app.get("/api/history/devices")
@@ -600,6 +777,9 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(400, "Unknown timezone (use an IANA name such as Europe/Athens)")
         fid = registry.create(body.name.strip(), body.kind, body.timezone)
         registry.get(fid).audit(user.name, "farm.create", fid, True, body.name)
+        acc = getattr(request.state, "account", None)
+        if acc is not None and not acc.is_admin and acc.role_for(fid) != "admin":
+            request.app.state.accounts.update(acc.id, access={**acc.access, fid: "admin"})
         return {"ok": True, "id": fid, "message": f"{body.name} was added."}
 
     @app.put("/api/farms/{farm_id}")
@@ -615,6 +795,7 @@ def register_routes(app: FastAPI) -> None:
         registry: FarmRegistry = request.app.state.registry
         name = registry.get(farm_id).farm.name
         registry.delete(farm_id)
+        request.app.state.accounts.forget_farm(farm_id)
         return {"ok": True, "message": f"{name} was deleted."}
 
     # ------------------------------------------------------------ farm setup

@@ -68,6 +68,9 @@ function Router({ children }: { children: ReactNode }) {
 const LIVE_APP_URL = 'https://tsiopouras.github.io/irrigation-app/'
 
 function SignIn() {
+  const session = useStore((s) => s.session)
+  const accounts = session?.mode === 'accounts'
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,7 +79,7 @@ function SignIn() {
     setBusy(true)
     setError('')
     try {
-      await signIn(password)
+      await signIn(password, accounts ? username : undefined)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err))
     } finally {
@@ -87,13 +90,19 @@ function SignIn() {
     <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <form onSubmit={submit} className="w-full max-w-sm space-y-3 rounded-lg border border-gray-200 bg-surface p-5 shadow-sm">
         <div className="text-lg font-semibold">{t('Smart Irrigation')}</div>
-        <p className="text-sm text-gray-600">{t('Enter the password of this farm server.')}</p>
+        <p className="text-sm text-gray-600">{t(accounts ? 'Sign in with your account.' : 'Enter the password of this farm server.')}</p>
+        {accounts && (
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-600">{t('Username')}</span>
+            <input autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} className="block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none" />
+          </label>
+        )}
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-gray-600">{t('Password')}</span>
-          <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} className="block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none" />
+          <input type="password" autoComplete="current-password" autoFocus={!accounts} value={password} onChange={(e) => setPassword(e.target.value)} className="block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none" />
         </label>
         {error && <p className="text-sm text-red-700">{t(error)}</p>}
-        <button type="submit" disabled={busy || !password} className="w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:opacity-50">
+        <button type="submit" disabled={busy || !password || (accounts && !username)} className="w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:opacity-50">
           {t(busy ? 'Signing in…' : 'Sign in')}
         </button>
       </form>

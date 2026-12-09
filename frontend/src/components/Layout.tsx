@@ -251,48 +251,103 @@ function UserMenu() {
   const user = useCurrentUser()
   const setUser = useStore((s) => s.setUser)
   const signedIn = useStore((s) => s.signedIn)
+  const session = useStore((s) => s.session)
+  const accounts = session?.mode === 'accounts'
+  const [pw, setPw] = useState(false)
   return (
-    <Popover
-      button={(_, toggle) => (
-        <button onClick={toggle} className="flex items-center gap-2 rounded-md py-1 pr-1.5 pl-1 hover:bg-gray-100">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800">
-            {user?.name.split(' ').map((p) => p[0]).join('').slice(0, 2)}
-          </span>
-          <span className="hidden text-left leading-tight xl:block">
-            <span className="block text-sm font-medium text-gray-900">{_tx(user?.name)}</span>
-            <span className="block text-xs text-gray-500 capitalize">{_t(user?.role ?? '')}</span>
-          </span>
-          <ChevronDown className="hidden h-4 w-4 text-gray-500 xl:block" />
-        </button>
-      )}
-    >
-      {(close) => (
-        <div className="p-2">
-          <div className="px-2 py-1.5 text-xs text-gray-500">{_t(signedIn ? 'Switch user to work with that role.' : 'Demo sign-in: switch user to see what each role can do. There is no password in this demo.')}</div>
-          {snap.users.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => {
-                setUser(u.id)
-                close()
-              }}
-              className={clsx('flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-100', u.id === user?.id && 'bg-brand-50')}
-            >
-              <span>
-                <span className="block font-medium">{_tx(u.name)}</span>
-                <span className="block text-xs text-gray-500">{_tx(u.title)}</span>
-              </span>
-              <span className="text-xs text-gray-500 capitalize">{_t(u.role)}</span>
-            </button>
-          ))}
-          {signedIn && (
-            <button onClick={() => signOut()} className="mt-1 w-full rounded-md border-t border-gray-100 px-2 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
-              {_t('Sign out')}
-            </button>
-          )}
-        </div>
-      )}
-    </Popover>
+    <>
+      <Popover
+        button={(_, toggle) => (
+          <button onClick={toggle} className="flex items-center gap-2 rounded-md py-1 pr-1.5 pl-1 hover:bg-gray-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800">
+              {user?.name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase()}
+            </span>
+            <span className="hidden text-left leading-tight xl:block">
+              <span className="block text-sm font-medium text-gray-900">{_tx(user?.name)}</span>
+              <span className="block text-xs text-gray-500 capitalize">{_t(user?.role ?? '')}</span>
+            </span>
+            <ChevronDown className="hidden h-4 w-4 text-gray-500 xl:block" />
+          </button>
+        )}
+      >
+        {(close) =>
+          accounts ? (
+            <div className="w-64 p-2">
+              <div className="px-2 py-1.5">
+                <div className="text-sm font-medium">{session?.account?.name}</div>
+                <div className="text-xs text-gray-500">
+                  {session?.account?.username} · {_t(user?.role ?? '')}
+                  {session?.account?.is_admin && ` · ${_t('installation administrator')}`}
+                </div>
+              </div>
+              <button onClick={() => { close(); setPw(true) }} className="w-full rounded-md px-2 py-2 text-left text-sm hover:bg-gray-100">
+                {_t('Change password')}
+              </button>
+              <button onClick={() => signOut()} className="w-full rounded-md border-t border-gray-100 px-2 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
+                {_t('Sign out')}
+              </button>
+            </div>
+          ) : (
+            <div className="p-2">
+              <div className="px-2 py-1.5 text-xs text-gray-500">{_t(signedIn ? 'Switch user to work with that role.' : 'Demo sign-in: switch user to see what each role can do. There is no password in this demo.')}</div>
+              {snap.users.map((u) => (
+                <button
+                  key={u.id}
+                  onClick={() => {
+                    setUser(u.id)
+                    close()
+                  }}
+                  className={clsx('flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-100', u.id === user?.id && 'bg-brand-50')}
+                >
+                  <span>
+                    <span className="block font-medium">{_tx(u.name)}</span>
+                    <span className="block text-xs text-gray-500">{_tx(u.title)}</span>
+                  </span>
+                  <span className="text-xs text-gray-500 capitalize">{_t(u.role)}</span>
+                </button>
+              ))}
+              {signedIn && (
+                <button onClick={() => signOut()} className="mt-1 w-full rounded-md border-t border-gray-100 px-2 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
+                  {_t('Sign out')}
+                </button>
+              )}
+            </div>
+          )
+        }
+      </Popover>
+      {pw && <PasswordModal onClose={() => setPw(false)} />}
+    </>
+  )
+}
+
+function PasswordModal({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const mismatch = next.length > 0 && again.length > 0 && next !== again
+  const save = async () => {
+    if (await runAction(() => api.post('/api/account/password', { current, new: next }), { success: 'Password changed', failure: 'The password was not changed' })) onClose()
+  }
+  const field = 'block w-full rounded-md border border-gray-300 bg-surface px-2.5 py-1.5 text-sm'
+  return (
+    <Modal open onClose={onClose} title="Change password" footer={<><Button onClick={onClose}>{_t('Cancel')}</Button><Button variant="primary" onClick={save} disabled={!current || next.length < 8 || next !== again}>{_t('Change password')}</Button></>}>
+      <div className="space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-600">{_t('Current password')}</span>
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={field} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-600">{_t('New password (at least 8 characters)')}</span>
+          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={field} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-600">{_t('New password again')}</span>
+          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={field} />
+        </label>
+        {mismatch && <p className="text-xs text-red-700">{_t('The two new passwords are different.')}</p>}
+        <p className="text-xs text-gray-500">{_t('Other devices where you are signed in are signed out.')}</p>
+      </div>
+    </Modal>
   )
 }
 

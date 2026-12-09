@@ -1,15 +1,15 @@
 import clsx from 'clsx'
-import { Copy, Eye, EyeOff, Pencil, Plug, RefreshCw, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useHistory } from '../components/charts'
 import { ZoneFormModal } from '../components/ZoneForm'
-import { Badge, Button, Card, Details, Field, Input, PageHeader, Select, StatusDot } from '../components/ui'
+import { Badge, Button, Card, Details, Field, Input, Modal, PageHeader, Select, StatusDot } from '../components/ui'
 import { ENGINE } from '../lib/engine'
 import { ago, TYPE_LABEL } from '../lib/format'
 import { api, ApiError } from '../lib/api'
 import { fmtDateTime } from '../lib/format'
-import { runAction, switchFarm, useCan, useSnap, useStore } from '../lib/store'
+import { loadSession, runAction, switchFarm, useCan, useSnap, useStore, type Account } from '../lib/store'
 import type { CropProfile, DeviceType, Health, Settings as SettingsT, Severity, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
@@ -282,26 +282,250 @@ const PERMISSIONS: [string, string[]][] = [
   ['Testing dashboard (simulation controls)', ['admin']],
 ]
 
-function Users() {
-  const snap = useSnap()
-  const roles = ['viewer', 'technician', 'manager', 'admin']
+interface AccountsInfo {
+  accounts: Account[]
+  farms: { id: string; name: string }[]
+  roles: string[]
+}
+
+function Accounts() {
+  const session = useStore((x) => x.session)
+  const can = useCan('admin')
+  const accountsOn = session?.mode === 'accounts'
+  const isAdmin = accountsOn ? !!session?.account?.is_admin : can
+  const { data, error } = useHistory<AccountsInfo>(isAdmin ? '/api/accounts' : null, 5000)
+  const [editing, setEditing] = useState<Account | 'new' | null>(null)
+  const confirm = useStore((x) => x.confirm)
+  if (!accountsOn) {
+    return (
+      <Card title="User accounts" subtitle="Give everyone their own sign-in and role">
+        <p className="text-sm text-gray-700">{_t('Right now anyone who opens this server can pick any demo user. Create the first administrator account to switch on accounts: from then on, everyone signs in with their own username and password, and each account has its own role on each farm.')}</p>
+        {isAdmin ? <FirstAdmin /> : <p className="mt-2 text-sm text-gray-500">{_t('An administrator can switch on accounts.')}</p>}
+      </Card>
+    )
+  }
+  if (!isAdmin) {
+    return (
+      <Card title="Your account">
+        <p className="text-sm">
+          {session?.account?.name} ({session?.account?.username})
+        </p>
+        <p className="mt-1 text-xs text-gray-500">{_t('Only an installation administrator can manage accounts.')}</p>
+      </Card>
+    )
+  }
+  const farmName = (id: string) => (id === '*' ? _t('all farms') : data?.farms.find((f) => f.id === id)?.name ?? id)
   return (
-    <div className="space-y-4">
-      <Card title="Users" subtitle="Demo accounts. Switch between them from the user menu to try each role. There are no passwords in this demo." bodyClass="p-0">
-        <table className="w-full text-sm">
+    <Card title="User accounts" subtitle="Everyone signs in with their own username and password" actions={<Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setEditing('new')}>{_t('Add account')}</Button>} bodyClass="p-0">
+      {error && <p className="p-4 text-sm text-red-600">{error}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="bg-gray-50 text-left text-xs font-medium text-gray-500">
+            <tr>
+              <th className="px-4 py-2">{_t('Account')}</th>
+              <th className="px-3 py-2">{_t('Access')}</th>
+              <th className="px-3 py-2">{_t('Last sign-in')}</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
           <tbody className="divide-y divide-gray-100">
-            {snap.users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-2 font-medium">{_tx(u.name)}</td>
-                <td className="px-3 py-2 text-gray-600">{_tx(u.title)}</td>
+            {(data?.accounts ?? []).map((a) => (
+              <tr key={a.id} className={clsx(a.disabled && 'opacity-60')}>
+                <td className="px-4 py-2">
+                  <div className="font-medium">{a.name}</div>
+                  <div className="text-xs text-gray-500">
+                    {a.username}
+                    {a.email && ` · ${a.email}`}
+                  </div>
+                </td>
                 <td className="px-3 py-2">
-                  <Badge tone={u.role === 'admin' ? 'purple' : u.role === 'manager' ? 'blue' : u.role === 'technician' ? 'green' : 'gray'}>{_t(u.role)}</Badge>
+                  {a.is_admin ? (
+                    <Badge tone="purple">{_t('installation administrator')}</Badge>
+                  ) : Object.keys(a.access).length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(a.access).map(([f, r]) => (
+                        <Badge key={f}>
+                          {_tx(farmName(f))}: {_t(r)}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-gray-500">{_t('no farms')}</span>
+                  )}
+                  {a.disabled && <Badge tone="red" className="ml-1">{_t('disabled')}</Badge>}
+                </td>
+                <td className="px-3 py-2 text-xs text-gray-600">{a.last_login ? fmtDateTime(a.last_login) : _t('never')}</td>
+                <td className="px-3 py-2 text-right">
+                  <Button size="sm" onClick={() => setEditing(a)}>
+                    {_t('Edit')}
+                  </Button>
+                  {a.id !== session?.account?.id && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={_t('Delete')}
+                      icon={<Trash2 className="h-3.5 w-3.5" />}
+                      onClick={async () => {
+                        if (await confirm({ title: `Delete ${a.username}?`, message: 'The account can no longer sign in. What it did stays in the audit log.', confirmLabel: 'Delete account', tone: 'danger' }))
+                          await runAction(() => api.del(`/api/accounts/${a.id}`), { success: 'Account deleted' })
+                      }}
+                    />
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </Card>
+      </div>
+      {editing && data && <AccountModal account={editing === 'new' ? null : editing} farms={data.farms} onClose={() => setEditing(null)} />}
+    </Card>
+  )
+}
+
+function FirstAdmin() {
+  const [username, setUsername] = useState('')
+  const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
+  const [again, setAgain] = useState('')
+  const create = async () => {
+    const r = await runAction(() => api.post('/api/accounts', { username, name, password, is_admin: true }), { success: 'Accounts are on. You are signed in.', failure: 'The account could not be created' })
+    if (r) await loadSession()
+  }
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <Field label="Username">
+        <Input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} autoComplete="username" maxLength={40} />
+      </Field>
+      <Field label="Full name">
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+      </Field>
+      <Field label="Password (at least 8 characters)">
+        <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+      </Field>
+      <Field label="Password again">
+        <Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
+      </Field>
+      <div className="sm:col-span-2">
+        <Button variant="primary" onClick={create} disabled={username.length < 2 || password.length < 8 || password !== again}>
+          {_t('Create administrator and switch on accounts')}
+        </Button>
+        {again && password !== again && <p className="mt-1 text-xs text-red-700">{_t('The two passwords are different.')}</p>}
+      </div>
+    </div>
+  )
+}
+
+function AccountModal({ account, farms, onClose }: { account: Account | null; farms: { id: string; name: string }[]; onClose: () => void }) {
+  const [username, setUsername] = useState(account?.username ?? '')
+  const [name, setName] = useState(account?.name ?? '')
+  const [email, setEmail] = useState(account?.email ?? '')
+  const [password, setPassword] = useState('')
+  const [isAdmin, setIsAdmin] = useState(account?.is_admin ?? false)
+  const [disabled, setDisabled] = useState(account?.disabled ?? false)
+  const [access, setAccess] = useState<Record<string, string>>(account?.access ?? { '*': 'viewer' })
+  const roles = ['viewer', 'technician', 'manager', 'admin']
+  const setRole = (fid: string, role: string) => {
+    const next = { ...access }
+    if (role) next[fid] = role
+    else delete next[fid]
+    setAccess(next)
+  }
+  const save = async () => {
+    const ok = account
+      ? await runAction(() => api.put(`/api/accounts/${account.id}`, { name, email, is_admin: isAdmin, disabled, access, ...(password ? { password } : {}) }), { success: 'Account saved', failure: 'The account could not be saved' })
+      : await runAction(() => api.post('/api/accounts', { username, name, email, password, is_admin: isAdmin, access }), { success: 'Account created', failure: 'The account could not be created' })
+    if (ok) onClose()
+  }
+  return (
+    <Modal open wide onClose={onClose} title={account ? `Edit ${account.username}` : 'Add account'} footer={<><Button onClick={onClose}>{_t('Cancel')}</Button><Button variant="primary" onClick={save} disabled={(!account && (username.length < 2 || password.length < 8)) || (!!password && password.length < 8)}>{_t('Save')}</Button></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!account && (
+          <Field label="Username">
+            <Input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} maxLength={40} />
+          </Field>
+        )}
+        <Field label="Full name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        </Field>
+        <Field label="Email (optional)">
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} />
+        </Field>
+        <Field label={account ? 'New password (leave empty to keep it)' : 'Password (at least 8 characters)'}>
+          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+        </Field>
+      </div>
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="mt-0.5 accent-brand-700" />
+        <span>
+          {_t('Installation administrator')}
+          <span className="block text-xs text-gray-500">{_t('Administrator on every farm; manages accounts and farms.')}</span>
+        </span>
+      </label>
+      {!isAdmin && (
+        <div className="mt-3">
+          <div className="mb-1 text-xs font-medium text-gray-600">{_t('Role on each farm')}</div>
+          <table className="w-full text-sm">
+            <tbody className="divide-y divide-gray-100">
+              {[{ id: '*', name: _t('All farms (also farms added later)') }, ...farms].map((f) => (
+                <tr key={f.id}>
+                  <td className="py-1.5 pr-2">{_tx(f.name)}</td>
+                  <td className="py-1.5">
+                    <Select value={access[f.id] ?? ''} onChange={(e) => setRole(f.id, e.target.value)} aria-label={_t('Role on {a}', { a: f.name })}>
+                      <option value="">{_t(f.id === '*' ? 'none' : 'as for all farms')}</option>
+                      {roles.map((r) => (
+                        <option key={r} value={r}>
+                          {_t(r)}
+                        </option>
+                      ))}
+                    </Select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {account && (
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} className="accent-brand-700" />
+          {_t('Disabled (cannot sign in)')}
+        </label>
+      )}
+    </Modal>
+  )
+}
+
+function Users() {
+  const snap = useSnap()
+  const session = useStore((x) => x.session)
+  const roles = ['viewer', 'technician', 'manager', 'admin']
+  const accountsOn = session?.mode === 'accounts'
+  return (
+    <div className="space-y-4">
+      {session?.browser ? (
+        <Card>
+          <p className="text-sm text-gray-600">{_t('This copy runs only in your browser, so it has no sign-in. User accounts come with the server version.')}</p>
+        </Card>
+      ) : (
+        <Accounts />
+      )}
+      {!accountsOn && (
+        <Card title="Users" subtitle="Demo accounts. Switch between them from the user menu to try each role. There are no passwords in this demo." bodyClass="p-0">
+          <table className="w-full text-sm">
+            <tbody className="divide-y divide-gray-100">
+              {snap.users.map((u) => (
+                <tr key={u.id}>
+                  <td className="px-4 py-2 font-medium">{_tx(u.name)}</td>
+                  <td className="px-3 py-2 text-gray-600">{_tx(u.title)}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={u.role === 'admin' ? 'purple' : u.role === 'manager' ? 'blue' : u.role === 'technician' ? 'green' : 'gray'}>{_t(u.role)}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
       <Card title="What each role can do" bodyClass="p-0">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">

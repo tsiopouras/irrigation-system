@@ -250,7 +250,8 @@ def test_password_sign_in(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PASSWORD", "olive-2026")
     with make_client(str(tmp_path / "pw.db"), backfill_days=0) as client:
         assert client.get("/api/health").status_code == 200
-        assert client.get("/api/session").json() == {"required": True, "signed_in": False}
+        sess = client.get("/api/session").json()
+        assert sess["required"] is True and sess["signed_in"] is False and sess["mode"] == "password"
         r = client.get("/api/state")
         assert r.status_code == 401 and r.json()["code"] == "login_required"
         assert client.post("/api/login", json={"password": "wrong"}).status_code == 401

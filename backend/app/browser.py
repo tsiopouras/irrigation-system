@@ -15,10 +15,12 @@ from typing import Any, Optional
 
 os.environ.setdefault("IRRIGATION_SQLITE_WAL", "0")  # the browser file system has no shared memory
 os.environ.setdefault("IRRIGATION_FRONTEND_DIST", "/nonexistent")
+os.environ.setdefault("IRRIGATION_BROWSER", "1")
 
 from .db import Database  # noqa: E402
 from .main import Hub, advance_realtime, create_app  # noqa: E402
 from .registry import FarmRegistry  # noqa: E402
+from .accounts import AccountStore  # noqa: E402
 from .service import FarmService  # noqa: E402
 
 
@@ -28,8 +30,10 @@ class BrowserRuntime:
         # what the lifespan handler does on the server; farms added later get 3 days of history
         self.registry = FarmRegistry(db_path, backfill_days=backfill_days, extra_backfill_days=3)
         self.app.state.registry = self.registry
+        self.app.state.accounts = AccountStore(self.registry.dir)
         self.app.state.service = self.registry.default()
         self.app.state.hub = Hub()
+        self.app.state.hub.account_store = self.app.state.accounts
 
     def _farm(self, farm: str) -> FarmService:
         return self.registry.services.get(farm) or self.registry.default()

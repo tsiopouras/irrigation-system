@@ -20,6 +20,27 @@ export interface ConfirmRequest {
   resolve: (ok: boolean) => void
 }
 
+export interface Account {
+  id: string
+  username: string
+  name: string
+  email: string
+  is_admin: boolean
+  access: Record<string, 'admin' | 'manager' | 'technician' | 'viewer'>
+  disabled: boolean
+  created_at: number
+  last_login: number | null
+}
+export interface Session {
+  mode: 'open' | 'password' | 'accounts'
+  required: boolean
+  signed_in: boolean
+  account: Account | null
+  farms: string[] | null
+  default: string
+  browser: boolean
+}
+
 interface State {
   snap: Snapshot | null
   connected: boolean
@@ -34,6 +55,7 @@ interface State {
   engineRestored: boolean
   needLogin: boolean
   signedIn: boolean
+  session: Session | null
   setSnap: (s: Snapshot) => void
   setConnected: (c: boolean) => void
   setUser: (id: string) => void
@@ -78,6 +100,7 @@ export const useStore = create<State>((set, get) => ({
   engineRestored: false,
   needLogin: false,
   signedIn: false,
+  session: null,
   setSnap: (s) => {
     const farm = currentFarm()
     if (farm && s.farm_ref && s.farm_ref !== farm) return // a late update for the farm we just left
@@ -144,11 +167,27 @@ let pingTimer: number | undefined
 
 setLoginHandler(() => useStore.setState({ needLogin: true }))
 
-/** Sign in with the server password, then start live updates. */
-export async function signIn(password: string): Promise<void> {
-  await api.post('/api/login', { password })
+/** Sign in (account or shared server password), then start live updates. */
+export async function signIn(password: string, username?: string): Promise<void> {
+  await api.post('/api/login', { password, username: username || null })
+  await loadSession()
   useStore.setState({ needLogin: false, signedIn: true })
   startSocket()
+}
+
+async function loadSession(): Promise<Session | null> {
+  try {
+    const s = await api.get<Session>('/api/session')
+    useStore.setState({ session: s, signedIn: s.required && s.signed_in })
+    // an account only sees its own farms: open one it may use
+    if (s.mode === 'accounts' && s.signed_in && s.farms && s.farms.length) {
+      const cur = currentFarm() || s.default
+      if (!s.farms.includes(cur)) localStorage.setItem('farm', s.farms[0])
+    }
+    return s
+  } catch {
+    return null
+  }
 }
 
 export async function signOut(): Promise<void> {
@@ -171,15 +210,11 @@ export function connectLive() {
     })
     return
   }
-  // a server reachable by others asks for its password first (IRRIGATION_PASSWORD)
-  api
-    .get<{ required: boolean; signed_in: boolean }>('/api/session')
-    .then((s) => {
-      useStore.setState({ signedIn: s.required && s.signed_in })
-      if (s.required && !s.signed_in) useStore.setState({ needLogin: true })
-      else startSocket()
-    })
-    .catch(() => startSocket())
+  // a server reachable by others asks who you are first (accounts, or IRRIGATION_PASSWORD)
+  loadSession().then((s) => {
+    if (s && s.required && !s.signed_in) useStore.setState({ needLogin: true })
+    else startSocket()
+  })
 }
 
 let socketStarted = false
@@ -211,6 +246,12 @@ function startSocket() {
     ws.onclose = (ev) => {
       if (ws !== mine) return // replaced after switching farms
       setConnected(false)
+      if (ev.code === 4403) {
+        // no access to that farm (any more): back to a farm this account may open
+        localStorage.removeItem('farm')
+        void loadSession().then(() => reopenSocket?.())
+        return
+      }
       if (ev.code === 4401) {
         socketStarted = false
         useStore.setState({ needLogin: true, snap: null })
@@ -256,8 +297,16 @@ export function useSnap(): Snapshot {
 export function useCurrentUser() {
   const snap = useStore((s) => s.snap)
   const userId = useStore((s) => s.userId)
+  const session = useStore((s) => s.session)
+  const acc = session?.mode === 'accounts' ? session.account : null
+  if (acc && snap) {
+    const role = acc.is_admin ? 'admin' : acc.access[snap.farm_ref] ?? acc.access['*'] ?? 'viewer'
+    return { id: acc.id, name: acc.name || acc.username, role, title: acc.is_admin ? 'Installation administrator' : '' } as const
+  }
   return snap?.users.find((u) => u.id === userId) ?? snap?.users[0]
 }
+
+export { loadSession }
 
 const RANK = { viewer: 0, technician: 1, manager: 2, admin: 3 }
 export function useCan(role: keyof typeof RANK): boolean {

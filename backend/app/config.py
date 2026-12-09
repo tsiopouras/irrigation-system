@@ -33,3 +33,6 @@ AUTOSTART = os.environ.get("IRRIGATION_AUTOSTART", "1") == "1"
 PASSWORD = os.environ.get("IRRIGATION_PASSWORD", "")
 # How long a sign-in lasts.
 SESSION_DAYS = int(os.environ.get("IRRIGATION_SESSION_DAYS", "30"))
+
+# Set by the browser build (everything runs in one person's browser: no accounts there).
+BROWSER = os.environ.get("IRRIGATION_BROWSER", "0") == "1"
