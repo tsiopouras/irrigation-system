@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
-import { PREVIEW } from './preview'
+import { ENGINE, startEngine } from './engine'
+import { alertSound } from './sound'
 import type { ControlResult, Snapshot } from './types'
 
 export interface Toast {
@@ -28,6 +29,9 @@ interface State {
   toasts: Toast[]
   confirmReq: ConfirmRequest | null
   selectedDevice: string | null
+  engineStage: string
+  engineError: string | null
+  engineRestored: boolean
   setSnap: (s: Snapshot) => void
   setConnected: (c: boolean) => void
   setUser: (id: string) => void
@@ -39,6 +43,18 @@ interface State {
 }
 
 let toastId = 1
+
+/** Pop up (and for critical ones, chime) when the monitoring engine raises a new warning or critical alert. */
+function announceNewAlerts(prev: Snapshot | null, next: Snapshot) {
+  if (!prev) return // nothing to compare on the first snapshot
+  const known = new Set(prev.alerts.map((a) => a.id))
+  const fresh = next.alerts.filter((a) => !known.has(a.id) && a.status === 'active' && a.severity !== 'info')
+  if (!fresh.length) return
+  const { toast } = useStore.getState()
+  for (const a of fresh.slice(0, 3)) toast({ tone: a.severity === 'critical' ? 'error' : 'warning', title: a.title, message: a.suggested_action })
+  if (fresh.length > 3) toast({ tone: 'warning', title: `${fresh.length - 3} more new alerts` })
+  alertSound(fresh.some((a) => a.severity === 'critical') ? 'critical' : 'warning')
+}
 
 export const useStore = create<State>((set, get) => ({
   snap: null,
@@ -55,7 +71,13 @@ export const useStore = create<State>((set, get) => ({
   toasts: [],
   confirmReq: null,
   selectedDevice: null,
-  setSnap: (s) => set({ snap: s, lastMessageAt: Date.now() }),
+  engineStage: '',
+  engineError: null,
+  engineRestored: false,
+  setSnap: (s) => {
+    announceNewAlerts(get().snap, s)
+    set({ snap: s, lastMessageAt: Date.now() })
+  },
   setConnected: (c) => set((st) => ({ connected: c, everConnected: st.everConnected || c })),
   setUser: (id) => {
     try {
@@ -104,8 +126,7 @@ export async function runAction<T>(
     return res
   } catch (e) {
     const msg = e instanceof ApiError ? e.message : String(e)
-    if (PREVIEW) toast({ tone: 'info', title: 'Preview', message: msg })
-    else toast({ tone: 'error', title: opts.failure || 'Action failed', message: msg })
+    toast({ tone: 'error', title: opts.failure || 'Action failed', message: msg })
     return null
   }
 }
@@ -117,11 +138,16 @@ let pingTimer: number | undefined
 
 export function connectLive() {
   const { setSnap, setConnected } = useStore.getState()
-  if (PREVIEW) {
-    // static preview: one captured snapshot, no live socket
-    api.get<Snapshot>('/api/state').then((s) => {
-      setSnap({ ...s, sim: { ...s.sim, running: false } }) // the captured clock does not move
-      setConnected(true)
+  if (ENGINE) {
+    // self-contained build: the whole backend runs in this browser
+    startEngine({
+      onState: (json) => {
+        setSnap(JSON.parse(json) as Snapshot)
+        if (!useStore.getState().connected) setConnected(true)
+      },
+      onProgress: (stage) => useStore.setState({ engineStage: stage }),
+      onReady: (restored) => useStore.setState({ engineRestored: restored }),
+      onError: (message) => useStore.setState({ engineError: message }),
     })
     return
   }

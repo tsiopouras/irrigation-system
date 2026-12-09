@@ -41,3 +41,5 @@ backend/data/
 *.db-wal
 *.db-shm
 frontend/dist-preview/
+frontend/.engine-cache/
+frontend/dist-live/

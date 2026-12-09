@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "build:preview": "tsc -b && vite build --mode preview"
+    "build:live": "bash ../scripts/build_live.sh"
   },
   "dependencies": {
     "clsx": "^2.1.1",

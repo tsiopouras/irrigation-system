@@ -1,5 +1,5 @@
 // Thin REST client. Errors are thrown as ApiError with the backend's plain-language detail.
-import { PREVIEW, PREVIEW_REFUSAL, previewGet } from './preview'
+import { ENGINE, engineCall } from './engine'
 
 export class ApiError extends Error {
   status: number
@@ -17,14 +17,35 @@ function currentUser(): string {
   }
 }
 
+function parse(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null
+  } catch {
+    return text
+  }
+}
+
+function detailOf(data: unknown, status: number): string {
+  if (data && typeof data === 'object' && 'detail' in data) {
+    const d = (data as { detail: unknown }).detail
+    if (typeof d === 'string') return d
+    if (Array.isArray(d)) return d.map((x: { msg?: string; loc?: string[] }) => `${x.loc?.slice(-1)[0] ?? ''}: ${x.msg ?? ''}`).join('; ')
+  }
+  return `Request failed (${status})`
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  if (PREVIEW) {
-    if (method !== 'GET') throw new ApiError(0, PREVIEW_REFUSAL)
+  if (ENGINE) {
+    // self-contained build: the backend runs in this browser (lib/engine.ts)
+    let out: { status: number; body: string }
     try {
-      return await previewGet<T>(url)
+      out = await engineCall(method, url, body, currentUser())
     } catch (e) {
-      throw new ApiError(404, e instanceof Error ? e.message : String(e))
+      throw new ApiError(0, e instanceof Error ? e.message : String(e))
     }
+    const data = parse(out.body)
+    if (out.status >= 400) throw new ApiError(out.status, detailOf(data, out.status))
+    return data as T
   }
   let res: Response
   try {
@@ -36,22 +57,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Check that the backend is running.')
   }
-  const text = await res.text()
-  let data: unknown = null
-  try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    data = text
-  }
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`
-    if (data && typeof data === 'object' && 'detail' in data) {
-      const d = (data as { detail: unknown }).detail
-      if (typeof d === 'string') detail = d
-      else if (Array.isArray(d)) detail = d.map((x: { msg?: string; loc?: string[] }) => `${x.loc?.slice(-1)[0] ?? ''}: ${x.msg ?? ''}`).join('; ')
-    }
-    throw new ApiError(res.status, detail)
-  }
+  const data = parse(await res.text())
+  if (!res.ok) throw new ApiError(res.status, detailOf(data, res.status))
   return data as T
 }
 

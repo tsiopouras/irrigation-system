@@ -132,7 +132,7 @@ def svc(request: Request) -> FarmService:
     return request.app.state.service
 
 
-def current_user(request: Request, x_user_id: Optional[str] = Header(default=None)) -> User:
+async def current_user(request: Request, x_user_id: Optional[str] = Header(default=None)) -> User:
     """Demo authentication: the UI sends the selected demo user in `X-User-Id`.
 
     Production must replace this with real authentication (sessions / OAuth / JWT).
@@ -145,7 +145,7 @@ def current_user(request: Request, x_user_id: Optional[str] = Header(default=Non
 
 
 def require(role: str):
-    def dep(user: User = Depends(current_user)) -> User:
+    async def dep(user: User = Depends(current_user)) -> User:  # async: no thread pool (also runs in Pyodide)
         if ROLE_RANK[user.role] < ROLE_RANK[role]:
             raise HTTPException(403, f"Your role ({user.role}) cannot do this. Requires {role} or higher.")
         return user

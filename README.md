@@ -65,16 +65,13 @@ Both choices are saved in the browser.
 - **Quick look:** open the read-only preview link in the tablet's browser or the Claude app.
 - **The full app on your network:** start the server on your computer with `python -m app --host 0.0.0.0`, then open `http://<your computer's IP address>:8000` on the tablet (same Wi-Fi). Allow port 8000 through the computer's firewall if it does not load. This is for a trusted network only: the demo has no passwords.
 
-## Read-only preview build
+## Self-contained live build (runs entirely in the browser)
 
-`npm run build:preview` builds a static copy of the interface into `frontend/dist-preview/`. It needs no server: it reads data captured from a running demo. Browsing, charts, the map, language and theme work; valve controls, fault tests and new reports show a "preview only" message instead.
+`npm run build:live` (or `bash scripts/build_live.sh`) builds a copy of the app into `frontend/dist-live/` that needs no server: the real Python backend runs in the browser with [Pyodide](https://pyodide.org) (Python 3.14 compiled to WebAssembly). Every button works: valves, zones, schedules, fault tests, scenarios, alerts and reports. Each visitor gets their own farm, generated on the first visit and kept in that browser (IndexedDB); "Start over" in the banner resets it.
 
-```bash
-cd frontend && npm run build:preview
-python3 ../scripts/capture_preview.py dist-preview/preview-data.json http://127.0.0.1:8000
-```
-
-Use a freshly started server for the capture: the script generates two reports, starts irrigation in South Field and pauses the clock.
+- Python and the packages fastapi, pydantic and tzdata load from the official Pyodide CDN (`cdn.jsdelivr.net/pyodide/v314.0.8/full/`, about 15 MB, cached by the browser). The page itself ships only the web interface and `py/app.json` (the backend source).
+- Report CSV files are offered as a download; PDF files need the server version (reportlab is not available in Pyodide).
+- Real devices, satellite maps and address search need the server version: a page in the browser cannot accept connections from devices.
 
 ## A five-minute tour
 

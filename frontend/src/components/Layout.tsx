@@ -26,6 +26,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ago, fmtClock } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
+import { resetEngineFarm } from '../lib/engine'
 import { PREVIEW } from '../lib/preview'
 import { useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
@@ -112,6 +113,7 @@ function Notifications() {
         <div>
           <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
             <span className="text-sm font-semibold">{_t('Notifications')}</span>
+            <SoundToggle />
             {_tx(n.unread > 0 && (
               <button className="text-xs font-medium text-water-700 hover:underline" onClick={() => api.post('/api/notifications/read').catch(() => undefined)}>
                 {_t('Mark all read')}
@@ -208,6 +210,17 @@ export function DisplayToggles() {
   )
 }
 
+function SoundToggle() {
+  const sound = usePrefs((s) => s.sound)
+  const setSound = usePrefs((s) => s.setSound)
+  return (
+    <label className="ml-auto mr-3 flex items-center gap-1.5 text-xs text-gray-600" title={_t('Play a sound when a new critical alert appears')}>
+      <input type="checkbox" className="accent-brand-700" checked={sound} onChange={(e) => setSound(e.target.checked)} />
+      {_t('Sound')}
+    </label>
+  )
+}
+
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const snap = useSnap()
   const connected = useStore((s) => s.connected)
@@ -229,8 +242,8 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         </div>
       </div>
       {PREVIEW ? (
-        <span className="hidden shrink-0 rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 sm:inline" title={_t('Read-only preview with captured data')}>
-          {_t('Preview')}
+        <span className="hidden shrink-0 rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 sm:inline" title={_t('The whole platform runs in this browser')}>
+          {_t('In your browser')}
         </span>
       ) : (
       <div
@@ -338,10 +351,20 @@ export function Layout() {
 }
 
 function PreviewBanner() {
-  const snap = useSnap()
+  const confirm = useStore((s) => s.confirm)
+  const restored = useStore((s) => s.engineRestored)
+  const startOver = async () => {
+    if (!(await confirm({ title: 'Start over?', message: 'Your changes in this browser are deleted and the demo farm starts again from the beginning.', confirmLabel: 'Start over', tone: 'warning' }))) return
+    await resetEngineFarm()
+  }
   return (
-    <div className="border-b border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-700">
-      {_t('Read-only preview: data captured from the running demo on {d}. Browsing, charts, map, language and theme work here; valve controls, fault tests and new reports need the running app (see the README).', { d: fmtClock(snap.sim.now) })}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-700">
+      <span className="min-w-0 flex-1">
+        {_t(restored ? 'Live demo running in your browser. Your changes from last time were restored; they are saved in this browser only.' : 'Live demo running in your browser. Every button works; your changes are saved in this browser only.')}
+      </span>
+      <button onClick={startOver} className="shrink-0 rounded-md border border-violet-300 px-2 py-1 text-xs font-medium hover:bg-violet-100">
+        {_t('Start over')}
+      </button>
     </div>
   )
 }

@@ -1,0 +1,186 @@
+/// <reference lib="webworker" />
+// Runs the real Python backend (FastAPI app, services, simulation) in the browser with Pyodide.
+// Python and its packages load from the official Pyodide CDN; the backend source code comes from the
+// page's own py/app.json. A new visitor's farm is generated on the spot (a few days of simulated
+// history) and then kept in IndexedDB.
+
+declare const self: DedicatedWorkerGlobalScope
+
+type In =
+  | { t: 'call'; id: number; method: string; url: string; body: string; user: string }
+  | { t: 'save' }
+  | { t: 'reset' }
+
+interface PyRuntime {
+  request(method: string, url: string, body: string, user: string): Promise<string>
+  tick(seconds: number): string
+  snapshot(): string
+  save(): void
+}
+interface Pyodide {
+  loadPackage(names: string[]): Promise<unknown>
+  runPythonAsync(code: string): Promise<unknown>
+  globals: { get(name: string): unknown }
+  FS: { mkdirTree(p: string): void; writeFile(p: string, d: Uint8Array): void; readFile(p: string): Uint8Array }
+}
+
+const BASE = new URL('../py/', import.meta.url).href
+// Official Pyodide distribution (Python 3.14). Its packages (fastapi, pydantic, tzdata) load from the same place.
+const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/'
+const DB_PATH = '/data/irrigation.db'
+const IDB_NAME = 'smart-irrigation'
+const IDB_KEY = 'farm-db'
+// Bump when a new build cannot open databases saved by an older one.
+const DB_FORMAT = 1
+
+const post = (m: unknown, transfer: Transferable[] = []) => self.postMessage(m, transfer)
+const progress = (stage: string) => post({ t: 'progress', stage })
+
+// ------------------------------------------------------------------ IndexedDB (the visitor's saved farm)
+function idb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(IDB_NAME, 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('kv')
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  })
+}
+async function idbGet<T>(key: string): Promise<T | undefined> {
+  try {
+    const db = await idb()
+    return await new Promise((resolve) => {
+      const r = db.transaction('kv').objectStore('kv').get(key)
+      r.onsuccess = () => resolve(r.result as T)
+      r.onerror = () => resolve(undefined)
+    })
+  } catch {
+    return undefined
+  }
+}
+async function idbSet(key: string, value: unknown): Promise<boolean> {
+  try {
+    const db = await idb()
+    return await new Promise((resolve) => {
+      const tx = db.transaction('kv', 'readwrite')
+      tx.objectStore('kv').put(value, key)
+      tx.oncomplete = () => resolve(true)
+      tx.onerror = () => resolve(false)
+    })
+  } catch {
+    return false
+  }
+}
+async function idbDelete(key: string) {
+  try {
+    const db = await idb()
+    await new Promise((resolve) => {
+      const tx = db.transaction('kv', 'readwrite')
+      tx.objectStore('kv').delete(key)
+      tx.oncomplete = tx.onerror = () => resolve(null)
+    })
+  } catch {
+    /* nothing saved */
+  }
+}
+
+// ------------------------------------------------------------------ files
+async function sourceFiles(): Promise<Record<string, string>> {
+  const r = await fetch(BASE + 'app.json')
+  if (!r.ok) throw new Error(`app.json: HTTP ${r.status}`)
+  return (await r.json()) as Record<string, string>
+}
+// Days of simulated history generated for a new visitor (more days take longer to start).
+const HISTORY_DAYS = 3
+
+// ------------------------------------------------------------------ engine
+let py: Pyodide
+let rt: PyRuntime
+let queue: Promise<unknown> = Promise.resolve()
+let frozen = false // set while starting over: nothing may be saved any more
+/** One Python call at a time: requests and ticks never interleave. */
+function serial<T>(fn: () => Promise<T> | T): Promise<T> {
+  const p = queue.then(fn, fn)
+  queue = p.catch(() => undefined)
+  return p
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+/** Save soon after a change, so a reload right after an action keeps it. */
+function saveSoon() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void save(), 1000)
+}
+
+async function save() {
+  if (!rt || frozen) return
+  await serial(() => rt.save())
+  const data = py.FS.readFile(DB_PATH)
+  await idbSet(IDB_KEY, { format: DB_FORMAT, saved: Date.now(), data })
+}
+
+async function start() {
+  progress('Downloading the farm engine…')
+  const { loadPyodide } = (await import(/* @vite-ignore */ PYODIDE + 'pyodide.mjs')) as { loadPyodide: (o: { indexURL: string }) => Promise<Pyodide> }
+  const [pyodide, files] = await Promise.all([loadPyodide({ indexURL: PYODIDE }), sourceFiles()])
+  py = pyodide
+  progress('Installing packages…')
+  await py.loadPackage(['fastapi', 'pydantic', 'tzdata'])
+  for (const [path, text] of Object.entries(files)) {
+    const full = '/home/pyodide/backend/' + path
+    py.FS.mkdirTree(full.slice(0, full.lastIndexOf('/')))
+    py.FS.writeFile(full, new TextEncoder().encode(text))
+  }
+
+  progress('Loading your farm…')
+  py.FS.mkdirTree('/data')
+  const saved = await idbGet<{ format: number; data: Uint8Array }>(IDB_KEY)
+  const restored = !!saved && saved.format === DB_FORMAT
+  if (restored) py.FS.writeFile(DB_PATH, saved!.data)
+
+  progress(restored ? 'Starting the simulation…' : 'Generating the demo farm and its first days of history…')
+  await py.runPythonAsync(`
+import sys
+sys.path.insert(0, '/home/pyodide/backend')
+from app.browser import BrowserRuntime
+rt = BrowserRuntime('${DB_PATH}', backfill_days=${restored ? 'None' : HISTORY_DAYS})
+`)
+  rt = py.globals.get('rt') as PyRuntime
+  post({ t: 'ready', restored })
+  post({ t: 'state', json: rt.snapshot() })
+
+  let last = performance.now()
+  setInterval(() => {
+    void serial(() => {
+      const now = performance.now()
+      const json = rt.tick((now - last) / 1000)
+      last = now
+      post({ t: 'state', json })
+    }).catch((e) => post({ t: 'warn', message: String(e) }))
+  }, 1000)
+  setInterval(() => void save(), 15000)
+}
+
+self.onmessage = async (ev: MessageEvent<In>) => {
+  const m = ev.data
+  if (m.t === 'call') {
+    try {
+      const out = JSON.parse(await serial(() => rt.request(m.method, m.url, m.body, m.user))) as { status: number; body: string }
+      post({ t: 'reply', id: m.id, status: out.status, body: out.body })
+      if (m.method !== 'GET') {
+        post({ t: 'state', json: await serial(() => rt.snapshot()) })
+        saveSoon()
+      }
+    } catch (e) {
+      post({ t: 'reply', id: m.id, status: 500, body: JSON.stringify({ detail: String(e) }) })
+    }
+  } else if (m.t === 'save') {
+    await save()
+    post({ t: 'saved' })
+  } else if (m.t === 'reset') {
+    frozen = true
+    await idbDelete(IDB_KEY)
+    post({ t: 'reset-done' })
+  }
+}
+
+start().catch((e) => post({ t: 'error', message: e instanceof Error ? e.message : String(e) }))

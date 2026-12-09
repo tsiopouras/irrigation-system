@@ -5,10 +5,33 @@ import { useHistory } from '../components/charts'
 import { Badge, Button, Card, Empty, Field, Input, PageHeader, Segmented, SeverityIcon, Stat } from '../components/ui'
 import { api } from '../lib/api'
 import { dayStartInTz, fmtDateTime, isoDate, litres, num } from '../lib/format'
-import { PREVIEW, PREVIEW_REFUSAL } from '../lib/preview'
+import { downloadsCapability } from '../lib/claude'
+import { ENGINE } from '../lib/engine'
+import { NEEDS_SERVER } from '../lib/preview'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
 
-const previewExport = () => useStore.getState().toast({ tone: 'info', title: 'Export', message: PREVIEW_REFUSAL })
+/** Self-contained build: the report file comes from the in-browser engine and is saved through the page. */
+async function engineExport(id: string, name: string, fmt: 'csv' | 'pdf') {
+  const toast = useStore.getState().toast
+  if (fmt === 'pdf') return toast({ tone: 'info', title: 'PDF', message: NEEDS_SERVER })
+  const csv = await api.get<string>(`/api/reports/${id}/export.csv`).catch(() => null)
+  if (csv === null) return toast({ tone: 'error', title: 'Export', message: 'Report not found.' })
+  const downloads = await downloadsCapability()
+  if (downloads) {
+    try {
+      await downloads.save({ filename: `${name}.csv`, data: new Blob([csv], { type: 'text/csv' }) })
+      return toast({ tone: 'success', title: 'CSV saved' })
+    } catch {
+      /* declined or refused: fall back to the clipboard */
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(csv)
+    toast({ tone: 'success', title: 'CSV copied to the clipboard' })
+  } catch {
+    toast({ tone: 'error', title: 'Export', message: 'This browser blocked both the download and the clipboard.' })
+  }
+}
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
 type Kind = 'daily' | 'weekly' | 'monthly' | 'custom'
@@ -67,10 +90,10 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
         subtitle={`Generated ${fmtDateTime(r.generated_at)} by ${r.generated_by} · from simulated data`}
         actions={
           <>
-            <a href={PREVIEW ? undefined : `/api/reports/${r.id}/export.pdf`} onClick={PREVIEW ? previewExport : undefined} role={PREVIEW ? 'button' : undefined} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
+            <a href={ENGINE ? undefined : `/api/reports/${r.id}/export.pdf`} onClick={ENGINE ? () => void engineExport(r.id, `report-${r.kind}`, 'pdf') : undefined} role={ENGINE ? 'button' : undefined} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
               <FileText className="h-3.5 w-3.5" />{' '}{_t('PDF')}
             </a>
-            <a href={PREVIEW ? undefined : `/api/reports/${r.id}/export.csv`} onClick={PREVIEW ? previewExport : undefined} role={PREVIEW ? 'button' : undefined} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
+            <a href={ENGINE ? undefined : `/api/reports/${r.id}/export.csv`} onClick={ENGINE ? () => void engineExport(r.id, `report-${r.kind}`, 'csv') : undefined} role={ENGINE ? 'button' : undefined} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
               <FileSpreadsheet className="h-3.5 w-3.5" />{' '}{_t('CSV')}
             </a>
             {_tx(canDelete && <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove} aria-label={_t('Delete report')} />)}

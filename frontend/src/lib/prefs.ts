@@ -29,6 +29,8 @@ interface Prefs {
   theme: ThemePref
   lang: Lang
   dark: boolean
+  sound: boolean
+  setSound: (on: boolean) => void
   setTheme: (t: ThemePref) => void
   setLang: (l: Lang) => void
 }
@@ -52,6 +54,11 @@ export const usePrefs = create<Prefs>((set) => ({
   theme: theme0,
   lang: initialLang(),
   dark: resolve(theme0),
+  sound: load('sound') !== 'off',
+  setSound: (on) => {
+    save('sound', on ? 'on' : 'off')
+    set({ sound: on })
+  },
   setTheme: (theme) => {
     save('theme', theme)
     set({ theme, dark: resolve(theme) })
