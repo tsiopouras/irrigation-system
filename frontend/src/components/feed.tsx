@@ -51,12 +51,12 @@ export function AlertItem({ alert, compact, onChanged }: { alert: Alert; compact
             <span title={fmtDateTime(alert.created_at)}>{_t('Raised {a}', { a: _v(ago(alert.created_at, snap.sim.now)) })}</span>
             {_tx(alert.status !== 'resolved' && alert.last_seen_at - alert.created_at > 120 && <span>{_t('still present {a}', { a: _v(ago(alert.last_seen_at, snap.sim.now)) })}</span>)}
             {_tx(zone && (
-              <Link to={`/zones/${zone.id}`} className="text-water-700 hover:underline">
+              <Link to={`/zones/${zone.id}`} className="touch-link text-water-700 hover:underline">
                 {_tx(zone.name)}
               </Link>
             ))}
             {devices.slice(0, 3).map((d) => (
-              <button key={d!.id} onClick={() => openDevice(d!.id)} className="text-water-700 hover:underline">
+              <button key={d!.id} onClick={() => openDevice(d!.id)} className="touch-link text-water-700 hover:underline">
                 {d!.id}
               </button>
             ))}

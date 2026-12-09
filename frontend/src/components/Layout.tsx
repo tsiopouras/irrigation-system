@@ -153,11 +153,11 @@ function UserMenu() {
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800">
             {user?.name.split(' ').map((p) => p[0]).join('').slice(0, 2)}
           </span>
-          <span className="hidden text-left leading-tight md:block">
+          <span className="hidden text-left leading-tight xl:block">
             <span className="block text-sm font-medium text-gray-900">{_tx(user?.name)}</span>
             <span className="block text-xs text-gray-500 capitalize">{_t(user?.role ?? '')}</span>
           </span>
-          <ChevronDown className="hidden h-4 w-4 text-gray-500 md:block" />
+          <ChevronDown className="hidden h-4 w-4 text-gray-500 xl:block" />
         </button>
       )}
     >
@@ -220,7 +220,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-semibold text-gray-900 sm:text-base">{_tx(snap.farm.name)}</span>
-          <span className="hidden rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title={_t('All devices and readings are simulated. No real equipment is connected.')}>
+          <span className="hidden shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700 ring-1 ring-violet-200 ring-inset sm:inline" title={_t('All devices and readings are simulated. No real equipment is connected.')}>
             {_t('SIMULATION')}
           </span>
         </div>
@@ -229,19 +229,19 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         </div>
       </div>
       {PREVIEW ? (
-        <span className="hidden rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 sm:inline" title={_t('Read-only preview with captured data')}>
+        <span className="hidden shrink-0 rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 sm:inline" title={_t('Read-only preview with captured data')}>
           {_t('Preview')}
         </span>
       ) : (
       <div
-        className={clsx('hidden items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium sm:flex', connected ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700')}
+        className={clsx('hidden shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium sm:flex', connected ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700')}
         title={_tx(connected ? 'Live connection to the farm server is working' : 'Connection lost. Reconnecting…')}
       >
         {_tx(connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />)}
         {_tx(connected ? 'Live' : 'Reconnecting')}
       </div>
       )}
-      <Link to="/alerts" className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title={_t('Active alerts')}>
+      <Link to="/alerts" className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title={_t('Active alerts')}>
         {_tx(critical > 0 && (
           <span className="num flex items-center gap-1 rounded bg-danger px-1.5 py-0.5 text-xs font-semibold text-white">
             <SeverityIcon severity="critical" className="h-3.5 w-3.5 text-white" /> {critical}

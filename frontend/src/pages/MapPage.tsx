@@ -61,7 +61,8 @@ function deviceIcon(d: Device, selected: boolean, editing: boolean, dark: boolea
   const isValve = d.type === 'valve'
   const open = isValve && d.runtime.readings.position === 'open'
   const big = d.type === 'pump' || d.type === 'tank' || d.type === 'gateway' || d.type === 'weather_station'
-  const size = big ? 26 : 20
+  const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const size = (big ? 26 : 20) + (touch ? 8 : 0) // bigger targets for fingers
   const base = dark ? '#161b19' : '#ffffff'
   const fill = isValve && open ? '#1f6f9f' : base
   const text = isValve && open ? '#ffffff' : dark ? '#e1e7e4' : '#374151'

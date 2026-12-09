@@ -73,7 +73,7 @@ export function Badge({ tone = 'gray', children, className, title }: {
     purple: 'bg-violet-50 text-violet-700 ring-violet-200',
   }
   return (
-    <span title={tx(title)} className={clsx('inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset', tones[tone], className)}>
+    <span title={tx(title)} className={clsx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset', tones[tone], className)}>
       {tx(children)}
     </span>
   )

@@ -56,7 +56,14 @@ The 64 tests drive the simulation clock directly. They cover the device inventor
 - **Light and dark themes.** The sun/moon button cycles through automatic (follows the device), light and dark. Text meets WCAG AA contrast in both themes (checked with axe-core on every page).
 - **Phones.** Below 1024 px the sidebar becomes a menu and a bottom bar gives quick access to the overview, alerts, zones and map. Device tables become cards, and no page scrolls sideways at 360 px.
 
+- **Tablets.** Tested on iPad Mini (portrait), iPad Air (landscape), iPad Pro 12.9" (portrait) and Galaxy Tab S4. On touch screens, buttons, tabs, inputs and map markers grow to finger size (40-44 px), and links get larger tap areas.
+
 Both choices are saved in the browser.
+
+### Opening it on a tablet or phone
+
+- **Quick look:** open the read-only preview link in the tablet's browser or the Claude app.
+- **The full app on your network:** start the server on your computer with `python -m app --host 0.0.0.0`, then open `http://<your computer's IP address>:8000` on the tablet (same Wi-Fi). Allow port 8000 through the computer's firewall if it does not load. This is for a trusted network only: the demo has no passwords.
 
 ## Read-only preview build
 

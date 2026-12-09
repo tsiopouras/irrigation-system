@@ -73,7 +73,7 @@ export default function Equipment() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-gray-900">{_tx(a.title)}</span>
                       {a.device_ids.map((id) => (
-                        <button key={id} onClick={() => openDevice(id)} className="rounded bg-surface px-1.5 text-xs font-medium text-water-700 ring-1 ring-gray-200 hover:underline">
+                        <button key={id} onClick={() => openDevice(id)} className="touch-chip rounded bg-surface px-1.5 text-xs font-medium text-water-700 ring-1 ring-gray-200 hover:underline">
                           {id}
                         </button>
                       ))}
