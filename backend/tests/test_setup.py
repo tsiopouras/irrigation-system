@@ -319,3 +319,12 @@ def test_short_irrigation_at_real_time_raises_no_false_leak(farm: Api):
     for _ in range(240):  # 4 minutes in one-second steps, like the live clock at 1x
         farm.s.step(1)
     assert "suspected_leak" not in farm.rules()
+
+
+def test_device_api_messages_in_the_same_second_are_both_kept(farm: Api):
+    key = farm.get("/api/integration")["device_key"]
+    h = {"X-Device-Key": key}
+    farm.c.post("/api/device-api/messages", headers=h, json={"device_id": "SM-03", "readings": {"soil_moisture": 30}})
+    farm.c.post("/api/device-api/messages", headers=h, json={"device_id": "SM-03", "readings": {"soil_moisture": 31}})
+    d = next(d for d in farm.get("/api/state")["devices"] if d["id"] == "SM-03")
+    assert d["runtime"]["value"] == 31

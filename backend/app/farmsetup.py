@@ -401,5 +401,8 @@ def external_message(s: "FarmService", raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(ts, (int, float)) or abs(float(ts) - s.now) > 600:
         msg["ts"] = s.now  # devices without a reliable clock: use the time the message arrived
     msg["source"] = "device-api"
+    if msg.get("seq") is None:
+        # without a sequence number, two messages in the same second would look like one repeated
+        msg["seq"] = s.next_seq()
     return msg
 

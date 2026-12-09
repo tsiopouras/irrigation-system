@@ -1,6 +1,7 @@
 import clsx from 'clsx'
 import { Copy, Eye, EyeOff, Pencil, Plug, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useHistory } from '../components/charts'
 import { ZoneFormModal } from '../components/ZoneForm'
 import { Badge, Button, Card, Details, Field, Input, PageHeader, Select, StatusDot } from '../components/ui'
@@ -12,6 +13,8 @@ import { runAction, useCan, useSnap, useStore } from '../lib/store'
 import type { CropProfile, DeviceType, Health, Settings as SettingsT, Severity, Zone } from '../lib/types'
 import { t as _t, tx as _tx, v as _v } from '../lib/i18n'
 
+const LibeliumTab = lazy(() => import('./Libelium'))
+
 const TABS = [
   { id: 'farm', label: 'Farm' },
   { id: 'thresholds', label: 'Crops & thresholds' },
@@ -19,6 +22,7 @@ const TABS = [
   { id: 'notifications', label: 'Notifications' },
   { id: 'users', label: 'Users & roles' },
   { id: 'integrations', label: 'Connect devices' },
+  { id: 'libelium', label: 'Libelium Waspmote' },
   { id: 'audit', label: 'Audit log' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -723,7 +727,8 @@ function Audit() {
 }
 
 export default function Settings() {
-  const [tab, setTab] = useState<Tab>('farm')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() => (TABS.some((t) => t.id === params.get('tab')) ? (params.get('tab') as Tab) : 'farm'))
   return (
     <div className="space-y-4">
       <PageHeader title="Settings" description="Farm details, thresholds, monitoring rules, notifications, users and integrations. Settings are saved in the database and survive restarts and simulation resets." />
@@ -740,6 +745,11 @@ export default function Settings() {
       {_tx(tab === 'notifications' && <Notifications />)}
       {_tx(tab === 'users' && <Users />)}
       {_tx(tab === 'integrations' && <MessageTester />)}
+      {tab === 'libelium' && (
+        <Suspense fallback={<p className="text-sm text-gray-500">…</p>}>
+          <LibeliumTab />
+        </Suspense>
+      )}
       {_tx(tab === 'audit' && <Audit />)}
     </div>
   )

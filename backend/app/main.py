@@ -6,6 +6,8 @@ Run:  python -m app            (serves API + built frontend on http://localhost:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
+import base64
 import contextlib
 import hmac
 import json
@@ -24,6 +26,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import auth, config, farmsetup
+from .connectors import libelium as lb
+from .connectors import nodes as lbn
 from .db import Database
 from .engine import monitoring, scenarios
 from .engine.controller import ControlError
@@ -267,6 +271,23 @@ class TankBody(BaseModel):
 
 class LoginBody(BaseModel):
     password: str = Field(max_length=500)
+
+
+class LibeliumNodeBody(BaseModel):
+    template: str
+    waspmote_id: str = Field(min_length=1, max_length=40, pattern=r"^[^#\s]+$")
+    name: str = Field(min_length=1, max_length=80)
+    connection: Literal["meshlium", "4g", "wifi", "lorawan", "other"] = "meshlium"
+    zone_id: Optional[str] = None
+    x: Optional[float] = None
+    y: Optional[float] = None
+
+class LibeliumTestBody(BaseModel):
+    encoding: Literal["ascii", "binary", "meshlium", "lorawan", "hex"] = "ascii"
+    values: dict[str, float] = Field(default_factory=dict)
+
+class LibeliumSettingsBody(BaseModel):
+    open_meshlium_endpoint: bool = False
 
 
 class AckBody(BaseModel):
@@ -573,7 +594,7 @@ def register_routes(app: FastAPI) -> None:
     def device_auth(request: Request, x_device_key: Optional[str], authorization: Optional[str]) -> FarmService:
         s = svc(request)
         key = x_device_key or (authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ")
-                               else None)
+                               else None) or request.query_params.get("key")
         if not key or not hmac.compare_digest(key.encode(), farmsetup.device_key(s).encode()):
             raise HTTPException(401, "Missing or wrong device key (send it in the X-Device-Key header)")
         return s
@@ -627,6 +648,154 @@ def register_routes(app: FastAPI) -> None:
         return {"devices": [{"id": d.id, "type": d.type, "name": d.name, "zone_id": d.zone_id,
                              "report_interval_s": d.report_interval_s}
                             for d in s.devices.values() if d.source == "external"]}
+
+    # ------------------------------------------------------------ Libelium Waspmote connector
+    async def _libelium_in(request: Request, source: str) -> dict[str, Any]:
+        s = svc(request)
+        body = await request.body()
+        if len(body) > 256_000:
+            raise HTTPException(413, "Request too large")
+        try:
+            frames, fmt = lb.parse_request(body, request.headers.get("content-type", ""))
+        except lb.FrameError as exc:
+            lbn.log_error(s, source, str(exc), body[:300].decode("latin-1"))
+            raise HTTPException(400, str(exc))
+        out = lbn.ingest_frames(s, frames, f"{source} ({fmt})")
+        return {"ok": True, "format": fmt, **out}
+
+    @app.post("/api/connectors/libelium/data")
+    async def libelium_data(request: Request, x_device_key: Optional[str] = Header(default=None),
+                            authorization: Optional[str] = Header(default=None)):
+        """Waspmote frames, Meshlium rows or LoRaWAN uplinks. Key in X-Device-Key, Bearer or ?key=."""
+        device_auth(request, x_device_key, authorization)
+        return await _libelium_in(request, "HTTP")
+
+    @app.api_route("/getpost_frame_parser.php", methods=["GET", "POST"])
+    async def meshlium_compatible(request: Request, x_device_key: Optional[str] = Header(default=None),
+                                  authorization: Optional[str] = Header(default=None)):
+        """Meshlium-compatible address: Waspmote 4G/WiFi boards send frames here as hex in `frame`."""
+        s = svc(request)
+        if not lbn.settings(s).get("open_meshlium_endpoint"):
+            device_auth(request, x_device_key, authorization)
+        frame = request.query_params.get("frame")
+        if frame is None and request.method == "POST":
+            form = (await request.body()).decode("latin-1")
+            m = re.search(r"(?:^|&)frame=([0-9A-Fa-f]+)", form)
+            frame = m.group(1) if m else form.strip()
+        if not frame:
+            raise HTTPException(400, "Missing frame parameter")
+        try:
+            frames = lb.parse_frames(lb.decode_text(frame))
+        except lb.FrameError as exc:
+            lbn.log_error(s, "Meshlium-compatible", str(exc), frame[:300])
+            raise HTTPException(400, str(exc))
+        return lbn.ingest_frames(s, frames, "Meshlium-compatible (hex frame)")
+
+    @app.get("/api/connectors/libelium")
+    async def libelium_info(request: Request, user: User = Depends(require("manager"))):
+        s = svc(request)
+        return {
+            "nodes": [n.model_dump() for n in lbn.load_nodes(s).values()],
+            "templates": [{"id": k, "title": v["title"], "model": v["model"],
+                           "sensors": [{"tag": t, "device_type": d} for t, d, _ in v["sensors"]]}
+                          for k, v in lbn.TEMPLATES.items()],
+            "tags": {k: {"label": a, "unit": b} for k, (a, b) in lb.TAG_INFO.items()},
+            "binary_tags": sorted(lb.TAG_TO_BINARY),
+            "log": list(lbn.frame_log(s))[:40],
+            "settings": lbn.settings(s),
+            "weather_metrics": list(lb.WEATHER_METRICS),
+        }
+
+    @app.post("/api/connectors/libelium/nodes")
+    async def libelium_add(request: Request, body: LibeliumNodeBody, user: User = Depends(require("manager"))):
+        s = svc(request)
+        if body.x is not None and body.y is not None:
+            x, y = body.x, body.y
+        elif body.zone_id in s.zones:
+            x, y = farmsetup.centroid(s.zones[body.zone_id].polygon)
+        elif body.zone_id:
+            raise HTTPException(400, "Unknown zone")
+        else:
+            x, y = s.farm.width_m / 2, s.farm.height_m / 2
+        node = lbn.create_from_template(s, body.template, body.waspmote_id.strip(), body.name.strip(),
+                                        body.connection, x, y, user.name)
+        return node.model_dump()
+
+    @app.put("/api/connectors/libelium/nodes/{node_id}")
+    async def libelium_update(request: Request, node_id: str, body: lbn.LibeliumNode,
+                              user: User = Depends(require("manager"))):
+        s = svc(request)
+        nodes = lbn.load_nodes(s)
+        if node_id not in nodes:
+            raise HTTPException(404, "Waspmote not found")
+        if any(n.waspmote_id == body.waspmote_id and n.id != node_id for n in nodes.values()):
+            raise HTTPException(400, f"Another Waspmote already uses the ID '{body.waspmote_id}'")
+        for b in body.bindings:
+            d = s.devices.get(b.device_id)
+            if d is None:
+                raise HTTPException(400, f"{b.tag}: unknown device {b.device_id}")
+            if d.type == "weather_station" and b.metric not in lb.WEATHER_METRICS:
+                raise HTTPException(400, f"{b.tag}: choose what the weather station measures with it")
+            if d.type != "weather_station" and d.type not in lb.DEVICE_METRIC:
+                raise HTTPException(400, f"{b.tag}: {d.id} cannot take sensor readings")
+        node = body.model_copy(update={"id": node_id})
+        lbn.save_node(s, node)
+        s.audit(user.name, "libelium.node.update", node_id, True, node.waspmote_id)
+        s.version += 1
+        return node.model_dump()
+
+    @app.delete("/api/connectors/libelium/nodes/{node_id}")
+    async def libelium_delete(request: Request, node_id: str, user: User = Depends(require("manager"))):
+        s = svc(request)
+        if node_id not in lbn.load_nodes(s):
+            raise HTTPException(404, "Waspmote not found")
+        lbn.delete_node(s, node_id)
+        s.audit(user.name, "libelium.node.delete", node_id, True, "")
+        s.version += 1
+        return {"ok": True, "message": "Waspmote removed. Its devices stay on the map."}
+
+    @app.post("/api/connectors/libelium/nodes/{node_id}/test")
+    async def libelium_test(request: Request, node_id: str, body: LibeliumTestBody,
+                            user: User = Depends(require("manager"))):
+        """Virtual Waspmote: build a real frame with these values and feed it through the same parser."""
+        s = svc(request)
+        node = lbn.load_nodes(s).get(node_id)
+        if node is None:
+            raise HTTPException(404, "Waspmote not found")
+        fields = lbn.example_fields(node, body.values)
+        seq = int(s.now) % 256
+        if body.encoding == "meshlium":
+            stamp = datetime.fromtimestamp(s.now, ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S")
+            payload = json.dumps(lb.meshlium_rows(node.waspmote_id, fields, seq, stamp)).encode()
+            sent, ctype = payload.decode(), "application/json"
+        elif body.encoding == "lorawan":
+            frame = lb.build_binary(node.waspmote_id, [(t, v) for t, v in fields if t in lb.TAG_TO_BINARY], seq)
+            payload = json.dumps({"end_device_ids": {"device_id": node.waspmote_id.lower()},
+                                  "uplink_message": {"f_port": 3, "frm_payload": base64.b64encode(frame).decode()}}).encode()
+            sent, ctype = payload.decode(), "application/json"
+        elif body.encoding == "binary":
+            frame = lb.build_binary(node.waspmote_id, [(t, v) for t, v in fields if t in lb.TAG_TO_BINARY], seq)
+            payload, sent, ctype = frame, frame.hex().upper(), "application/octet-stream"
+        elif body.encoding == "hex":
+            frame = lb.build_ascii(node.waspmote_id, fields, seq)
+            payload, sent, ctype = frame.hex().upper().encode(), frame.hex().upper(), "text/plain"
+        else:
+            frame = lb.build_ascii(node.waspmote_id, fields, seq)
+            payload, sent, ctype = frame, lb.printable(frame), "application/octet-stream"
+        try:
+            frames, fmt = lb.parse_request(payload, ctype)
+        except lb.FrameError as exc:
+            raise HTTPException(400, str(exc))
+        out = lbn.ingest_frames(s, frames, f"virtual Waspmote ({fmt})")
+        return {"ok": True, "sent": sent, "format": fmt, **out}
+
+    @app.put("/api/connectors/libelium/settings")
+    async def libelium_settings(request: Request, body: LibeliumSettingsBody, user: User = Depends(require("admin"))):
+        s = svc(request)
+        s.db.set_kv("libelium_settings", body.model_dump())
+        s.db.commit()
+        s.audit(user.name, "libelium.settings", "settings", True, json.dumps(body.model_dump()))
+        return body.model_dump()
 
     @app.post("/api/devices/{device_id}/maintenance")
     async def add_maintenance(request: Request, device_id: str, body: MaintenanceBody,

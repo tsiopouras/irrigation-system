@@ -17,7 +17,7 @@ from . import config
 
 COOKIE = "irr_session"
 OPEN_PATHS = {"/api/health", "/api/session", "/api/login", "/api/logout"}
-OPEN_PREFIXES = ("/api/device-api/",)
+OPEN_PREFIXES = ("/api/device-api/", "/api/connectors/libelium/data")
 _failures: dict[str, deque[float]] = defaultdict(deque)
 MAX_FAILURES = 8
 FAILURE_WINDOW_S = 600

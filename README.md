@@ -51,7 +51,7 @@ cd backend
 .venv/bin/python -m pytest -q
 ```
 
-The 83 tests drive the simulation clock directly. `tests/test_setup.py` covers farm setup, map placement, real devices, queued commands, the device key and sign-in. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
+The 101 tests drive the simulation clock directly. `tests/test_setup.py` covers farm setup, map placement, real devices, queued commands, the device key and sign-in; `tests/test_libelium.py` covers Waspmote frames (checked against the examples in Libelium's guide) and the connector. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
 
 ## Setting up your own farm
 
@@ -88,6 +88,20 @@ Every request carries the key: `X-Device-Key: dk_…` (or `Authorization: Bearer
 - Valve commands from the app are queued for the device. Until it confirms, the valve shows "waiting for the device to confirm". A command not confirmed within 3 minutes raises a "valve not responding" alert.
 - A device that stops reporting goes offline after the monitoring setting (or 2.5× its reporting interval, 5 minutes by default for real devices).
 - **Settings → Connect devices → New key** replaces the key; devices with the old key are refused.
+
+## Libelium Waspmote sensors
+
+**Settings → Libelium Waspmote** connects Libelium Waspmote and Plug & Sense! nodes:
+
+- **Ways in:** through a Meshlium (HTTP cloud connector), a LoRaWAN network server (The Things Stack or ChirpStack webhook), or straight over 4G/WiFi.
+- **Formats:** ASCII and binary Waspmote data frames are parsed, plus Meshlium rows and LoRaWAN uplinks.
+- **Setup:** add a Waspmote by its Waspmote ID; its sensors become real devices on the map, with tag-to-device mapping and calibration.
+- **Testing:**
+  - a **virtual Waspmote** on that page sends real frames through the same parser;
+  - `python -m app.connectors.emulator` sends them over the network;
+  - the frame log shows what every frame did.
+
+Details: [docs/LIBELIUM.md](docs/LIBELIUM.md).
 
 ## Language, theme and phones
 
@@ -180,7 +194,7 @@ See [docs/architecture.md](docs/architecture.md) for the hardware integration pa
 
 ## Known limitations
 
-- **Device connections.** Real devices connect over HTTPS through the device API. Direct MQTT, Modbus and LoRaWAN adapters are still placeholders; use a gateway that calls the device API. Pumps and tanks can report, but only valves take commands.
+- **Device connections.** Real devices connect over HTTPS through the device API; Libelium Waspmotes through Meshlium, LoRaWAN webhooks or 4G/WiFi. Direct MQTT and Modbus adapters are still placeholders; use a gateway that calls the device API. Pumps and tanks can report, but only valves take commands.
 - **Weather.** Weather and the forecast are simulated, also on a real farm. A real station can report through the device API as a weather-station device, but the forecast used for recommendations stays simulated.
 - **Map.** The demo farm is a schematic grid in metres. Farms made in Farm setup use real coordinates on Esri satellite imagery or OpenStreetMap tiles (loaded from those services).
 - **Notifications.** Only in-app notifications are delivered. Email, push and webhook channels can be configured but have no sending service.

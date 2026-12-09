@@ -376,6 +376,11 @@ class FarmService:
         self.db.commit()
 
     # ================================================================== ingest
+    def next_seq(self) -> int:
+        """A unique sequence number for messages from sources that do not number their messages."""
+        self._seq = getattr(self, "_seq", int(time.time() * 1000)) + 1
+        return self._seq
+
     def ingest(self, raw: DeviceMessage | dict[str, Any], raise_errors: bool = False) -> bool:
         known = {d.id: d.type for d in self.devices.values()}
         try:
