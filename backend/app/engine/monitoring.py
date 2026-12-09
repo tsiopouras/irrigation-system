@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Optional
 
+from ..layout import circuit_label
 from ..models import SENSOR_TYPES
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -290,6 +291,8 @@ def evaluate(s: "FarmService") -> list[Condition]:
             continue
         desired = r.get("desired", "closed")
         pos = r["readings"].get("position")
+        if r.get("pending_command"):
+            continue  # a real device has not confirmed its command yet; judge it once it has
         flow = r["readings"].get("flow") or 0.0
         expected = s.expected_valve_flow(v)
         failed = r.get("command_failed")
@@ -336,7 +339,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
             ))
         elif desired == "open" and pos == "open":
             opened = r.get("open_since") or now
-            pump_ok = s.pump_available(v.circuit or "P-01")
+            pump_ok = s.pump_available(s.circuit_of(v))
             if pump_ok and now - opened >= 180 and expected > 0 and flow < expected * 0.3:
                 out.append(Condition(
                     key=f"no_flow:{v.id}", rule="no_flow", severity="warning",
@@ -365,7 +368,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
             pump = devices.get(circuit)
             out.append(Condition(
                 key=f"leak:{circuit}", rule="suspected_leak", severity="critical",
-                title=f"Suspected water leak on the {'main' if circuit == 'P-01' else 'greenhouse'} line",
+                title=f"Suspected water leak on the {circuit_label(circuit, devices.values())}",
                 description=(f"The outlet flow meter measures {leak['meter']:.0f} L/min but the open valves "
                              f"account for only {leak['valves']:.0f} L/min. About {leak['diff']:.0f} L/min is "
                              "unaccounted for, which usually means a leak or burst pipe."),
@@ -384,7 +387,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
             continue
         codes = r.get("error_codes", [])
         rd = r["readings"]
-        demand = any(rt[v.id].get("desired") == "open" for v in s.valves() if v.circuit == p.id)
+        demand = any(rt[v.id].get("desired") == "open" for v in s.valves() if s.circuit_of(v) == p.id)
         temp = rd.get("temperature")
         if "E_OVERTEMP" in codes:
             out.append(Condition(
@@ -411,7 +414,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
                 title=f"{p.name} stopped: tank nearly empty",
                 description=f"{p.name} stopped to avoid running dry because the tank level is too low.",
                 suggested_action="Restore the tank supply; the pump restarts automatically once there is water.",
-                device_ids=[p.id, "T-01"], target_id=p.id,
+                device_ids=[x for x in (p.id, s.tank_id()) if x], target_id=p.id,
                 technical={"code": "PUMP_DRY_RUN", "error_codes": codes},
             ))
         elif "E_MOTOR_FAULT" in codes or (demand and not rd.get("running") and "E_OVERTEMP" not in codes
@@ -426,7 +429,7 @@ def evaluate(s: "FarmService") -> list[Condition]:
                 device_ids=[p.id], target_id=p.id,
                 technical={"code": "PUMP_NO_RUN", "error_codes": codes, "demand": demand},
             ))
-    tank = devices.get("T-01")
+    tank = devices.get(s.tank_id() or "")
     if tank is not None and rt[tank.id]["connection"] != "offline":
         level = rt[tank.id]["readings"].get("level")
         if level is not None and level < 20:

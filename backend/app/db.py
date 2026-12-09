@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS maintenance (
     id TEXT PRIMARY KEY, device_id TEXT NOT NULL, ts REAL NOT NULL, data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_maintenance_device ON maintenance (device_id, ts);
+CREATE TABLE IF NOT EXISTS commands (
+    id TEXT PRIMARY KEY, device_id TEXT NOT NULL, created_at REAL NOT NULL, status TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commands_device ON commands (device_id, status);
 """
 
 HISTORY_TABLES = (
@@ -69,6 +74,7 @@ HISTORY_TABLES = (
     "notifications",
     "reports",
     "audit_log",
+    "commands",
 )
 
 
@@ -148,6 +154,17 @@ class Database:
         with self._lock:
             for table in HISTORY_TABLES:
                 self.conn.execute(f"DELETE FROM {table}")
+            self.conn.commit()
+
+    def wipe(self, keep_kv: tuple[str, ...] = (), keep_kinds: tuple[str, ...] = ()) -> None:
+        """Delete configuration and history (used when a new farm replaces the current one)."""
+        with self._lock:
+            for table in HISTORY_TABLES + ("maintenance",):
+                self.conn.execute(f"DELETE FROM {table}")
+            ph = ",".join("?" * len(keep_kinds)) or "''"
+            self.conn.execute(f"DELETE FROM entities WHERE kind NOT IN ({ph})", keep_kinds)
+            ph = ",".join("?" * len(keep_kv)) or "''"
+            self.conn.execute(f"DELETE FROM kv WHERE key NOT IN ({ph})", keep_kv)
             self.conn.commit()
 
     def last_ts(self, table: str, column: str = "ts") -> Optional[float]:

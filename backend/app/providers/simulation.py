@@ -17,6 +17,7 @@ import math
 import random
 from typing import Any, Optional
 
+from ..layout import MAINS, circuits, first_of, main_circuit
 from ..models import CropProfile, Device, Zone
 from ..seed import DEFAULT_ZONE_SIM_PARAMS, ZONE_SIM_PARAMS
 from .base import DataProvider
@@ -28,6 +29,9 @@ DAY = 86400.0
 
 PUMP_SETPOINT = {"P-01": 3.3, "P-02": 2.6}
 PUMP_LOSS_COEF = {"P-01": 0.55e-6, "P-02": 3.0e-5}  # bar per (L/min)^2
+DEFAULT_SETPOINT = 3.2  # pumps placed by a user
+MAINS_SETPOINT = 3.0  # farms without a pump are fed from the mains
+DEFAULT_LOSS_COEF = 1.5e-6
 REFILL_LPM = 650.0
 REPORT_INTERVAL = {"gateway": 300.0}
 DEFAULT_REPORT_INTERVAL = 60.0
@@ -60,7 +64,8 @@ class SimulationProvider(DataProvider):
     def configure(self, zones: list[Zone], devices: list[Device], crops: list[CropProfile]) -> None:
         """Sync the physical model with the configured layout (keeps existing state)."""
         self.zones = {z.id: z for z in zones}
-        self.devices = {d.id: d for d in devices}
+        # real (external) devices report through the device API; the simulator ignores them
+        self.devices = {d.id: d for d in devices if d.source == "simulated"}
         self.crops = {c.id: c for c in crops}
         for z in zones:
             if z.id not in self.zone_state:
@@ -68,7 +73,7 @@ class SimulationProvider(DataProvider):
         for zid in list(self.zone_state):
             if zid not in self.zones:
                 del self.zone_state[zid]
-        for d in devices:
+        for d in self.devices.values():
             if d.id not in self.dev_state:
                 self.dev_state[d.id] = self._new_dev_state(d)
         for did in list(self.dev_state):
@@ -111,7 +116,7 @@ class SimulationProvider(DataProvider):
             "refilling": False,
             "uptime": 0.0,
         }
-        self.pressure = {"P-01": PUMP_SETPOINT["P-01"], "P-02": PUMP_SETPOINT["P-02"]}
+        self.pressure = {}
 
     def reset(self, healthy_moisture: bool = True) -> None:
         """Restore normal operation: clear every fault, close valves, healthy readings."""
@@ -149,6 +154,24 @@ class SimulationProvider(DataProvider):
         self.zone_state = {k: v for k, v in self.zone_state.items() if k in self.zones}
 
     # ------------------------------------------------------------------ physics
+    def _tank(self) -> Optional[Device]:
+        return first_of(self.devices.values(), "tank")
+
+    def _main(self) -> str:
+        return main_circuit(self.devices.values())
+
+    def _circuit(self, d: Device) -> str:
+        return d.circuit or self._main()
+
+    def _setpoint(self, circuit: str) -> float:
+        if circuit in PUMP_SETPOINT:
+            return PUMP_SETPOINT[circuit]
+        return MAINS_SETPOINT if circuit == MAINS else DEFAULT_SETPOINT
+
+    def _tank_empty(self) -> bool:
+        tank = self._tank()
+        return tank is not None and self.system["tank_l"] < (tank.capacity_l or 1) * 0.03
+
     def _valves(self) -> list[Device]:
         return [d for d in self.devices.values() if d.type == "valve"]
 
@@ -157,15 +180,13 @@ class SimulationProvider(DataProvider):
                    if self.devices[did].type == "gateway")
 
     def _pump_available(self, pid: str) -> bool:
-        st = self.dev_state.get(pid)
-        if st is None:
-            return False
+        d = self.devices.get(pid)
+        if d is None or d.type != "pump":
+            return pid == MAINS  # mains supply is always there; an unknown pump is not
+        st = self.dev_state[pid]
         if "pump_failure" in st["faults"] or st.get("tripped"):
             return False
-        tank = self.devices.get("T-01")
-        if tank is not None and self.system["tank_l"] < (tank.capacity_l or 1) * 0.03:
-            return False
-        return True
+        return not self._tank_empty()
 
     def _valve_flow(self, v: Device, pressure: float) -> float:
         st = self.dev_state[v.id]
@@ -185,28 +206,30 @@ class SimulationProvider(DataProvider):
 
     def _leak_lpm(self, circuit: str, pressure: float) -> float:
         leak = self.system["faults"].get("leak")
-        if not leak or leak.get("circuit", "P-01") != circuit:
+        if not leak or leak.get("circuit", self._main()) != circuit:
             return 0.0
         return leak.get("lpm", 90.0) * math.sqrt(max(pressure, 0.0) / 3.0)
 
     def _update_hydraulics(self, dt: float) -> dict[str, float]:
         totals: dict[str, float] = {}
         faults = self.system["faults"]
-        for circuit in ("P-01", "P-02"):
-            pump = self.dev_state.get(circuit)
-            valves = [v for v in self._valves() if v.circuit == circuit]
-            p = self.pressure.get(circuit, PUMP_SETPOINT[circuit])
+        main = self._main()
+        for circuit in circuits(self.devices.values()):
+            pump = self.dev_state.get(circuit) if circuit in self.devices else None
+            valves = [v for v in self._valves() if self._circuit(v) == circuit]
+            setpoint = self._setpoint(circuit)
+            p = self.pressure.get(circuit, setpoint)
             available = self._pump_available(circuit)
             # flows depend on pressure; two passes are enough for this simple model
             for _ in range(2):
                 total = sum(self._valve_flow(v, p) for v in valves) + self._leak_lpm(circuit, p)
                 if available:
-                    target = PUMP_SETPOINT[circuit] - PUMP_LOSS_COEF[circuit] * total ** 2
-                    if faults.get("leak", {}).get("circuit", "P-01") == circuit and "leak" in faults:
+                    target = setpoint - PUMP_LOSS_COEF.get(circuit, DEFAULT_LOSS_COEF) * total ** 2
+                    if faults.get("leak", {}).get("circuit", main) == circuit and "leak" in faults:
                         target -= 0.55
-                    if "low_pressure" in faults and faults["low_pressure"].get("circuit", "P-01") == circuit:
+                    if "low_pressure" in faults and faults["low_pressure"].get("circuit", main) == circuit:
                         target = 1.1
-                    if "high_pressure" in faults and faults["high_pressure"].get("circuit", "P-01") == circuit:
+                    if "high_pressure" in faults and faults["high_pressure"].get("circuit", main) == circuit:
                         target = 5.4
                     p = target
                 else:
@@ -234,8 +257,8 @@ class SimulationProvider(DataProvider):
                     pump["tripped"] = True
                 elif pump.get("tripped") and pump["temperature"] < 70 and "overheating" not in pump["faults"]:
                     pump["tripped"] = False
-        # tank
-        tank = self.devices.get("T-01")
+        # tank (feeds the pumps; a mains-fed line does not draw from it)
+        tank = self._tank()
         if tank is not None:
             cap = tank.capacity_l or 150_000
             level = self.system["tank_l"] / cap
@@ -246,7 +269,7 @@ class SimulationProvider(DataProvider):
             elif level > 0.95:
                 self.system["refilling"] = False
             inflow = REFILL_LPM if self.system["refilling"] else 0.0
-            outflow = sum(totals.values())
+            outflow = sum(v for c, v in totals.items() if c != MAINS)
             self.system["tank_l"] = max(0.0, min(cap, self.system["tank_l"] + (inflow - outflow) * dt / 60))
         return totals
 
@@ -297,12 +320,13 @@ class SimulationProvider(DataProvider):
         if d.type == "flow_meter":
             if d.zone_id:
                 return sum(self.dev_state[v.id]["flow"] for v in self._valves() if v.zone_id == d.zone_id)
-            circuit = d.circuit or "P-01"
-            return (sum(self.dev_state[v.id]["flow"] for v in self._valves() if v.circuit == circuit)
+            circuit = self._circuit(d)
+            return (sum(self.dev_state[v.id]["flow"] for v in self._valves() if self._circuit(v) == circuit)
                     + self._leak_lpm(circuit, self.pressure.get(circuit, 0)))
         if d.type == "pressure_sensor":
-            p = self.pressure.get(d.circuit or "P-01", 0.0)
-            if d.zone_id and d.circuit == "P-01":
+            circuit = self._circuit(d)
+            p = self.pressure.get(circuit, 0.0)
+            if d.zone_id and circuit == self._main():
                 zone_flow = sum(self.dev_state[v.id]["flow"] for v in self._valves() if v.zone_id == d.zone_id)
                 p = p - 0.2 - 0.0012 * zone_flow
             return max(0.0, p)
@@ -416,8 +440,7 @@ class SimulationProvider(DataProvider):
                 errors.append("E_MOTOR_FAULT")
             if st.get("tripped"):
                 errors.append("E_OVERTEMP")
-            tank = self.devices.get("T-01")
-            if tank is not None and self.system["tank_l"] < (tank.capacity_l or 1) * 0.03:
+            if self._tank_empty():
                 errors.append("E_DRY_RUN")
         elif d.type == "tank":
             cap = d.capacity_l or 150_000
@@ -452,7 +475,9 @@ class SimulationProvider(DataProvider):
         d = self.devices.get(command.device_id)
         base = {"device_id": command.device_id, "action": command.action}
         if d is None:
-            return CommandResult(ok=False, code="UNKNOWN_DEVICE", message="Unknown device", **base)
+            return CommandResult(ok=False, code="UNKNOWN_DEVICE",
+                                 message="This device is not simulated, so the simulator cannot carry out the command.",
+                                 **base)
         st = self.dev_state[d.id]
         f = st["faults"]
         if self._gateway_down():
@@ -497,24 +522,28 @@ class SimulationProvider(DataProvider):
                 self.zone_state[zid]["blockage"] = True
                 return f"Pipe blockage simulated in {self.zones[zid].name}"
             if code == "low_tank":
-                tank = self.devices.get("T-01")
-                cap = tank.capacity_l if tank and tank.capacity_l else 150_000
+                tank = self._tank()
+                if tank is None:
+                    raise ValueError("Low tank needs a simulated tank on the farm")
+                cap = tank.capacity_l or 150_000
                 self.system["tank_l"] = min(self.system["tank_l"], cap * params.get("level", 0.12))
+            if code in ("leak", "low_pressure", "high_pressure"):
+                if not self._valves():
+                    raise ValueError("This test needs at least one simulated valve on the farm")
+                params.setdefault("circuit", self._main())
             if code == "leak":
                 params.setdefault("lpm", 90.0)
-                params.setdefault("circuit", "P-01")
-                params.setdefault("pipe_id", "PIPE-MAIN-W")
-            if code in ("low_pressure", "high_pressure"):
-                params.setdefault("circuit", "P-01")
+                if params["circuit"] == "P-01":
+                    params.setdefault("pipe_id", "PIPE-MAIN-W")
             self.system["faults"][code] = params
             return {
-                "leak": f"Water leak simulated on {params.get('pipe_id')} (~{params.get('lpm')} L/min)",
+                "leak": f"Water leak simulated on {params.get('pipe_id') or params.get('circuit')} (~{params.get('lpm')} L/min)",
                 "low_pressure": "Low supply pressure simulated",
                 "high_pressure": "High supply pressure simulated",
                 "low_tank": "Low tank level simulated (refill supply stopped)",
             }[code]
         if target is None or target not in self.devices:
-            raise ValueError("A valid device is required for this fault")
+            raise ValueError("A valid simulated device is required for this fault")
         d = self.devices[target]
         st = self.dev_state[target]
         allowed = (VALVE_FAULTS if d.type == "valve" else PUMP_FAULTS if d.type == "pump"
@@ -622,20 +651,22 @@ class SimulationProvider(DataProvider):
         self.zone_state[zone_id]["moisture"] = max(0.0, min(100.0, float(value)))
 
     def set_tank_level(self, pct: float) -> None:
-        tank = self.devices.get("T-01")
-        cap = tank.capacity_l if tank and tank.capacity_l else 150_000
+        tank = self._tank()
+        if tank is None:
+            raise ValueError("There is no simulated tank on this farm")
+        cap = tank.capacity_l or 150_000
         self.system["tank_l"] = cap * max(0.0, min(100.0, pct)) / 100
 
     def truth(self) -> dict[str, Any]:
         """Ground truth of the simulated world (shown on the admin page only)."""
-        tank = self.devices.get("T-01")
+        tank = self._tank()
         cap = tank.capacity_l if tank and tank.capacity_l else 150_000
         return {
             "zones": {zid: {"moisture": round(zs["moisture"], 1), "soil_temp": round(zs["soil_temp"], 1),
                             "blockage": zs.get("blockage", False)}
                       for zid, zs in self.zone_state.items()},
             "pressure": {k: round(v, 2) for k, v in self.pressure.items()},
-            "tank_pct": round(self.system["tank_l"] / cap * 100, 1),
+            "tank_pct": round(self.system["tank_l"] / cap * 100, 1) if tank else None,
             "refilling": self.system.get("refilling", False),
             "system_faults": self.system["faults"],
             "device_faults": {did: st["faults"] for did, st in self.dev_state.items() if st["faults"]},

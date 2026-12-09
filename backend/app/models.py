@@ -121,6 +121,10 @@ class Device(BaseModel):
     capacity_l: Optional[float] = None  # tanks
     critical_device: bool = False
     notes: str = ""
+    # "simulated": the built-in simulator plays this device. "external": a real device that
+    # reports through the device API and receives queued commands.
+    source: Literal["simulated", "external"] = "simulated"
+    report_interval_s: Optional[float] = None  # expected reporting interval (external devices)
 
 
 class Pipe(BaseModel):

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import re
@@ -22,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config
+from . import config, farmsetup
 from .db import Database
 from .engine import monitoring, scenarios
 from .engine.controller import ControlError
@@ -180,7 +181,12 @@ class DeviceBody(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=80)
     zone_id: Optional[str] = None
     clear_zone: bool = False
+    auto_zone: bool = False  # put the device in whichever zone its new position falls in
     position: Optional[Position] = None
+    source: Optional[Literal["simulated", "external"]] = None
+    nominal_flow_lpm: Optional[float] = Field(default=None, gt=0, le=5000)
+    capacity_l: Optional[float] = Field(default=None, gt=0, le=50_000_000)
+    report_interval_s: Optional[float] = Field(default=None, ge=10, le=86_400)
     install_location: Optional[str] = None
     normal_min: Optional[float] = None
     normal_max: Optional[float] = None
@@ -246,6 +252,12 @@ class SimBody(BaseModel):
 
 class TankBody(BaseModel):
     level: float = Field(ge=0, le=100)
+
+
+class AckBody(BaseModel):
+    ok: bool = True
+    position: Optional[Literal["open", "closed"]] = None
+    message: str = Field(default="", max_length=300)
 
 
 class FarmBody(BaseModel):
@@ -405,11 +417,22 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(404, "Device not found")
         if body.position is not None:
             p = body.position
+            origin = s.farm.geo_origin
+            if origin and p.lat is not None and p.lng is not None:
+                p.x, p.y = farmsetup.to_local(p.lat, p.lng, origin)
+            elif origin:
+                p.lat, p.lng = farmsetup.to_geo(p.x, p.y, origin)
             if not (0 <= p.x <= s.farm.width_m and 0 <= p.y <= s.farm.height_m):
                 raise HTTPException(400, "Position must be inside the farm map")
             if p.lat is not None and not -90 <= p.lat <= 90 or p.lng is not None and not -180 <= p.lng <= 180:
                 raise HTTPException(400, "Latitude must be -90..90 and longitude -180..180")
             d.position = p
+            if body.auto_zone:
+                new_zone = farmsetup.zone_at(p.x, p.y, s.zones.values())
+                if new_zone != d.zone_id:
+                    if d.type == "valve" and s.dev_rt[d.id].get("desired") == "open":
+                        raise HTTPException(409, "Close the valve before moving it to another zone")
+                    d.zone_id = new_zone
         if body.clear_zone:
             if d.type == "valve" and s.dev_rt[d.id].get("desired") == "open":
                 raise HTTPException(409, "Close the valve before moving it to another zone")
@@ -420,10 +443,24 @@ def register_routes(app: FastAPI) -> None:
             if d.type == "valve" and s.dev_rt[d.id].get("desired") == "open":
                 raise HTTPException(409, "Close the valve before moving it to another zone")
             d.zone_id = body.zone_id
-        for field in ("name", "install_location", "normal_min", "normal_max", "maintenance_interval_days", "notes"):
+        for field in ("name", "install_location", "normal_min", "normal_max", "maintenance_interval_days", "notes",
+                      "report_interval_s"):
             v = getattr(body, field)
             if v is not None:
                 setattr(d, field, v)
+        if body.nominal_flow_lpm is not None and d.type == "valve":
+            d.nominal_flow_lpm = body.nominal_flow_lpm
+        if body.capacity_l is not None and d.type == "tank":
+            d.capacity_l = body.capacity_l
+        switched = body.source is not None and body.source != d.source
+        if switched:
+            if d.type == "valve" and s.dev_rt[d.id].get("desired") == "open":
+                raise HTTPException(409, "Close the valve before switching between real and simulated")
+            d.source = body.source  # type: ignore[assignment]
+            if d.source == "external":
+                d.comm = "Device API (HTTP)"
+                d.report_interval_s = d.report_interval_s or 300
+            s.dev_rt[d.id] = s._new_dev_rt(d)
         if d.normal_min is not None and d.normal_max is not None and d.normal_min >= d.normal_max:
             raise HTTPException(400, "Normal minimum must be below the maximum")
         s.persist_config("device", d)
@@ -431,6 +468,121 @@ def register_routes(app: FastAPI) -> None:
         s.audit(user.name, "device.update", device_id, True, "")
         s.log_event("config_changed", f"Device updated: {d.name}", f"Changed by {user.name}", device_id=device_id)
         return d.model_dump()
+
+    @app.post("/api/devices")
+    async def create_device(request: Request, body: farmsetup.NewDevice, user: User = Depends(require("manager"))):
+        s = svc(request)
+        if len(s.devices) >= 600:
+            raise HTTPException(400, "This farm already has the maximum of 600 devices")
+        return farmsetup.add_device(s, body, user.name).model_dump()
+
+    @app.delete("/api/devices/{device_id}")
+    async def remove_device(request: Request, device_id: str, user: User = Depends(require("manager"))):
+        s = svc(request)
+        if device_id not in s.devices:
+            raise HTTPException(404, "Device not found")
+        farmsetup.delete_device(s, device_id, user.name)
+        return {"ok": True, "message": "Device removed."}
+
+    # ------------------------------------------------------------ farm setup
+    @app.post("/api/setup")
+    async def setup_farm(request: Request, body: farmsetup.SetupBody, user: User = Depends(require("admin"))):
+        s = svc(request)
+        try:
+            ZoneInfo(body.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(400, "Unknown timezone (use an IANA name such as Europe/Athens)")
+        farm, zones, devices = farmsetup.build(body, s.crops, s.now)
+        farmsetup.apply(s, farm, zones, devices, user.name)
+        return {"ok": True, "message": f"{farm.name} is set up.", "farm": s.farm.model_dump(),
+                "zones": len(zones), "devices": len(devices)}
+
+    @app.post("/api/setup/restore-demo")
+    async def restore_demo(request: Request, user: User = Depends(require("admin"))):
+        s = svc(request)
+        farmsetup.restore_demo(s, user.name)
+        return {"ok": True, "message": "The demo farm was restored."}
+
+    # ------------------------------------------------------------ connecting real devices
+    @app.get("/api/integration")
+    async def integration_info(request: Request, user: User = Depends(require("admin"))):
+        s = svc(request)
+        real = [d for d in s.devices.values() if d.source == "external"]
+        return {
+            "device_key": farmsetup.device_key(s),
+            "endpoints": {
+                "messages": "/api/device-api/messages",
+                "commands": "/api/device-api/commands",
+                "ack": "/api/device-api/commands/{command_id}/ack",
+                "devices": "/api/device-api/devices",
+            },
+            "real_devices": [{"id": d.id, "name": d.name, "type": d.type,
+                              "connection": s.dev_rt[d.id]["connection"],
+                              "last_seen": s.dev_rt[d.id]["last_seen"]} for d in real],
+            "commands": s.commands_log(30),
+        }
+
+    @app.post("/api/integration/rotate-key")
+    async def rotate_key(request: Request, user: User = Depends(require("admin"))):
+        return {"device_key": farmsetup.rotate_device_key(svc(request), user.name)}
+
+    def device_auth(request: Request, x_device_key: Optional[str], authorization: Optional[str]) -> FarmService:
+        s = svc(request)
+        key = x_device_key or (authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ")
+                               else None)
+        if not key or not hmac.compare_digest(key.encode(), farmsetup.device_key(s).encode()):
+            raise HTTPException(401, "Missing or wrong device key (send it in the X-Device-Key header)")
+        return s
+
+    @app.post("/api/device-api/messages")
+    async def device_messages(request: Request, x_device_key: Optional[str] = Header(default=None),
+                              authorization: Optional[str] = Header(default=None)):
+        s = device_auth(request, x_device_key, authorization)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "The body must be JSON")
+        items = body.get("messages") if isinstance(body, dict) and "messages" in body else body
+        items = items if isinstance(items, list) else [items]
+        if len(items) > 500:
+            raise HTTPException(413, "Send at most 500 messages per request")
+        accepted, rejected, ids = 0, [], []
+        for raw in items:
+            try:
+                msg = farmsetup.external_message(s, raw)
+                if s.ingest(msg, raise_errors=True):
+                    accepted += 1
+                ids.append(msg["device_id"])
+            except (ValueError, MessageValidationError) as exc:
+                rejected.append({"device_id": raw.get("device_id") if isinstance(raw, dict) else None,
+                                 "error": str(exc)})
+        if accepted:
+            s.after_command()
+        return {"accepted": accepted, "rejected": rejected,
+                "commands": s.take_commands(sorted(set(ids)))}
+
+    @app.get("/api/device-api/commands")
+    async def device_commands(request: Request, device_id: list[str] = Query(default=[]),
+                              x_device_key: Optional[str] = Header(default=None),
+                              authorization: Optional[str] = Header(default=None)):
+        s = device_auth(request, x_device_key, authorization)
+        ids = device_id or [d.id for d in s.devices.values() if d.source == "external"]
+        return {"commands": s.take_commands(ids)}
+
+    @app.post("/api/device-api/commands/{command_id}/ack")
+    async def device_ack(request: Request, command_id: str, body: AckBody,
+                         x_device_key: Optional[str] = Header(default=None),
+                         authorization: Optional[str] = Header(default=None)):
+        s = device_auth(request, x_device_key, authorization)
+        return s.ack_command(command_id, body.ok, body.position, body.message)
+
+    @app.get("/api/device-api/devices")
+    async def device_list(request: Request, x_device_key: Optional[str] = Header(default=None),
+                          authorization: Optional[str] = Header(default=None)):
+        s = device_auth(request, x_device_key, authorization)
+        return {"devices": [{"id": d.id, "type": d.type, "name": d.name, "zone_id": d.zone_id,
+                             "report_interval_s": d.report_interval_s}
+                            for d in s.devices.values() if d.source == "external"]}
 
     @app.post("/api/devices/{device_id}/maintenance")
     async def add_maintenance(request: Request, device_id: str, body: MaintenanceBody,
@@ -771,8 +923,8 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/ingest")
     async def ingest(request: Request):
         s = svc(request)
-        raise HTTPException(409, f"The active data provider is '{s.provider.name}' (simulation). Real device "
-                                 "messages are not accepted until HardwareProvider is configured.")
+        raise HTTPException(409, "Send real device data to /api/device-api/messages with the farm's device key. "
+                                 f"Simulated devices are played by '{s.provider.name}'.")
 
     @app.get("/api/audit")
     async def audit(request: Request, limit: int = Query(100, le=1000), user: User = Depends(require("manager"))):
@@ -783,8 +935,7 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/admin/catalog")
     async def admin_catalog(request: Request):
         return {
-            "scenarios": [{"id": k, "title": v["title"], "description": v["description"]}
-                          for k, v in scenarios.SCENARIOS.items()],
+            "scenarios": scenarios.catalog(svc(request)),
             "alert_tests": [{"id": k, "title": v["title"], "severity": v["severity"]}
                             for k, v in scenarios.ALERT_TESTS.items()],
             "speeds": SPEEDS,

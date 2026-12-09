@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 from . import config, seed
 from .db import Database
+from .layout import MAINS, first_id, main_circuit
 from .engine import monitoring, recommendations
 from .engine.alerts import AlertEngine
 from .engine.controller import IrrigationController
@@ -45,6 +46,7 @@ from .models import (
 )
 from .notifications import NotificationService
 from .providers.messages import (
+    CommandResult,
     Deduplicator,
     DeviceMessage,
     MessageValidationError,
@@ -55,6 +57,7 @@ from .providers.weather import SimulatedWeatherProvider
 
 HOUR = 3600.0
 DAY = 86400.0
+COMMAND_TIMEOUT_S = 180.0  # a real device must confirm a queued command within this time
 SPEEDS = [1, 10, 60, 300, 900, 3600]
 JUMP_LIMITS = {"soil_moisture": 18.0, "temperature": 12.0, "humidity": 30.0, "pressure": 3.0}
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
@@ -64,6 +67,7 @@ class FarmService:
     def __init__(self, db: Database, backfill_days: Optional[int] = None,
                  real_now: Optional[float] = None):
         self.db = db
+        self.default_backfill_days = config.BACKFILL_DAYS if backfill_days is None else backfill_days
         self.version = 0
         self.events_recent: deque[dict[str, Any]] = deque(maxlen=60)
         self.backfilling = False
@@ -101,7 +105,38 @@ class FarmService:
         if saved:
             self._restore(saved)
         else:
-            self._first_run(real_now or time.time(), config.BACKFILL_DAYS if backfill_days is None else backfill_days)
+            self._first_run(real_now or time.time(),
+                            self.default_backfill_days if self.farm.is_demo else 0)
+
+    def reboot(self, backfill_days: Optional[int] = None) -> None:
+        """Start again from the configuration now in the database (after a farm was replaced)."""
+        default = self.default_backfill_days
+        self.__init__(self.db, backfill_days=default if backfill_days is None else backfill_days,  # type: ignore[misc]
+                      real_now=time.time())
+        self.default_backfill_days = default
+
+    # ================================================================== equipment roles
+    def main_circuit(self) -> str:
+        return main_circuit(self.devices.values())
+
+    def circuit_of(self, d: Device) -> str:
+        return d.circuit or self.main_circuit()
+
+    def weather_station_id(self) -> Optional[str]:
+        return first_id(self.devices.values(), "weather_station")
+
+    def tank_id(self) -> Optional[str]:
+        return first_id(self.devices.values(), "tank")
+
+    def main_pressure_id(self) -> Optional[str]:
+        main = self.main_circuit()
+        cands = [d for d in self.devices.values() if d.type == "pressure_sensor"]
+        cands.sort(key=lambda d: (self.circuit_of(d) != main, d.zone_id is not None, d.id))
+        return cands[0].id if cands else None
+
+    def is_simulated(self, device_id: str) -> bool:
+        d = self.devices.get(device_id)
+        return d is not None and d.source == "simulated"
 
     # ================================================================== configuration
     def _load_config(self, now: float) -> None:
@@ -159,7 +194,8 @@ class FarmService:
         }
         if d.type == "valve":
             rt.update({"desired": "closed", "open_since": None, "last_activation": None,
-                       "runtime_today_s": 0.0, "runtime_day": "", "command_failed": None})
+                       "runtime_today_s": 0.0, "runtime_day": "", "command_failed": None,
+                       "pending_command": None})
         return rt
 
     def persist_config(self, kind: str, obj: Any) -> None:
@@ -194,7 +230,7 @@ class FarmService:
         self.now = start
         self.provider.reset(healthy_moisture=False)
         self.weather.update(start, 60)
-        timeline = scenario_timeline(now0) if backfill_days >= 1 else []
+        timeline = scenario_timeline(now0) if self.farm.is_demo else []
         if backfill_days > 0:
             self._backfill(start, now0, timeline)
         else:
@@ -203,9 +239,15 @@ class FarmService:
         self.now = now0
         self.rate_epoch = now0
         self.step(60)  # first live step so every device has reported
-        self.log_event("system", "Demo farm ready",
-                       f"Simulation started with {backfill_days} days of generated history. "
-                       "All devices and readings are simulated.")
+        if self.farm.is_demo:
+            self.log_event("system", "Demo farm ready",
+                           f"Simulation started with {backfill_days} days of generated history. "
+                           "All devices and readings are simulated.")
+        else:
+            real = sum(1 for d in self.devices.values() if d.source == "external")
+            self.log_event("system", "Farm set up",
+                           f"{self.farm.name} is ready with {len(self.zones)} zones and {len(self.devices)} devices "
+                           f"({real} real, {len(self.devices) - real} simulated).")
         self.save_state()
 
     def _backfill(self, start: float, end: float, timeline: list[tuple[float, Any]]) -> None:
@@ -219,7 +261,7 @@ class FarmService:
         while t < end:
             while pending and pending[0][0] <= t:
                 pending.pop(0)[1](self)
-            if not self.provider.nudge and t >= drift_from and end - start > 3 * DAY:
+            if self.farm.is_demo and not self.provider.nudge and t >= drift_from and end - start > 3 * DAY:
                 # steer the last two days towards the baseline demo state (weather is random)
                 for zid, target in seed.BASELINE_MOISTURE.items():
                     if zid in self.provider.zone_state:
@@ -299,6 +341,7 @@ class FarmService:
         self._account_usage(dt)
         self.scheduler.tick(prev, self.now)
         self.controller.tick()
+        self._expire_commands()
         self._update_valve_runtime()
         self._compute_zone_metrics()
         self._update_leak_estimate()
@@ -323,12 +366,14 @@ class FarmService:
         self.db.commit()
 
     # ================================================================== ingest
-    def ingest(self, raw: DeviceMessage | dict[str, Any]) -> bool:
+    def ingest(self, raw: DeviceMessage | dict[str, Any], raise_errors: bool = False) -> bool:
         known = {d.id: d.type for d in self.devices.values()}
         try:
             msg = normalize_message(raw, known, self.now)
         except MessageValidationError as exc:
             self.log_event("message_rejected", "Device message rejected", str(exc), severity="warning")
+            if raise_errors:
+                raise
             return False
         if self.dedup.is_duplicate(msg):
             return False
@@ -344,6 +389,8 @@ class FarmService:
         rt["error_codes"] = msg.error_codes
         rt["quality"] = msg.quality
         rt["readings"].update(msg.readings)
+        if rt["connection"] == "unknown":
+            rt["connection"] = "online"
         if was_offline:
             rt["connection"] = "online"
             self.log_event("device_reconnected", f"Reconnected: {d.name}",
@@ -383,8 +430,9 @@ class FarmService:
             rt["value"] = msg.readings.get("flow")
             if pos == "open" and rt.get("open_since") is None:
                 rt["open_since"] = msg.ts
-            if rt.get("command_failed") and pos == rt.get("desired"):
+            if pos == rt.get("desired"):
                 rt["command_failed"] = None
+                rt["pending_command"] = None
         elif d.type == "pump":
             rt["value"] = msg.readings.get("pressure")
         elif d.type == "tank":
@@ -398,17 +446,20 @@ class FarmService:
     def _weather_event(self, ev: dict[str, Any]) -> None:
         if ev["type"] == "rain_started":
             self.log_event("rain_started", "Rainfall detected",
-                           f"Weather station reports rain ({ev['rate']:.1f} mm/h).", device_id="WS-01")
+                           f"Weather station reports rain ({ev['rate']:.1f} mm/h).", device_id=self.weather_station_id())
             day = datetime.fromtimestamp(self.now, self.tz).strftime("%Y%m%d")
             self.alerts.raise_event_alert(f"rain:{day}", "Rainfall detected",
                                           f"Rain started at {self.fmt_time(self.now)} ({ev['rate']:.1f} mm/h).",
-                                          self.now, device_ids=["WS-01"], rule="rain_detected",
+                                          self.now, device_ids=[x for x in [self.weather_station_id()] if x],
+                                          rule="rain_detected",
                                           suggested_action="Consider whether scheduled irrigation is still needed.")
         elif ev["type"] == "rain_stopped":
             self.log_event("rain_stopped", "Rain stopped", f"{ev['total_today']:.1f} mm recorded today.",
-                           device_id="WS-01")
+                           device_id=self.weather_station_id())
 
     def _interval(self, d: Device) -> float:
+        if d.report_interval_s:
+            return d.report_interval_s
         return REPORT_INTERVAL.get(d.type, DEFAULT_REPORT_INTERVAL)
 
     def _update_connections(self) -> None:
@@ -461,7 +512,8 @@ class FarmService:
             litres = flow * dt / 60
             if litres <= 0:
                 continue
-            by_circuit[v.circuit or "P-01"] = by_circuit.get(v.circuit or "P-01", 0.0) + litres
+            c = self.circuit_of(v)
+            by_circuit[c] = by_circuit.get(c, 0.0) + litres
             zid = v.zone_id or "_unassigned"
             hourly[zid] = hourly.get(zid, 0.0) + litres
             self.usage_buffer[(bucket, zid)] = self.usage_buffer.get((bucket, zid), 0.0) + litres
@@ -472,7 +524,7 @@ class FarmService:
             rt = self.dev_rt[meter.id]
             if rt["connection"] == "offline" or not rt.get("valid", True) or rt["value"] is None:
                 continue
-            extra = rt["value"] * dt / 60 - by_circuit.get(meter.circuit or "P-01", 0.0)
+            extra = rt["value"] * dt / 60 - by_circuit.get(self.circuit_of(meter), 0.0)
             if extra > 0.5 * dt / 60 * 5:  # ignore meter noise below ~5 L/min
                 hourly["_unmetered"] = hourly.get("_unmetered", 0.0) + extra
                 self.usage_buffer[(bucket, "_unmetered")] = self.usage_buffer.get((bucket, "_unmetered"), 0.0) + extra
@@ -493,7 +545,7 @@ class FarmService:
                 rt["open_since"] = None
         for p in [d for d in self.devices.values() if d.type == "pump"]:
             rt = self.dev_rt[p.id]
-            demand = any(self.dev_rt[v.id].get("desired") == "open" for v in self.valves() if v.circuit == p.id)
+            demand = any(self.dev_rt[v.id].get("desired") == "open" for v in self.valves() if self.circuit_of(v) == p.id)
             if demand and not rt["readings"].get("running"):
                 rt["demand_since"] = rt.get("demand_since") or self.now
             else:
@@ -507,7 +559,7 @@ class FarmService:
 
     def _update_leak_estimate(self) -> None:
         for meter in self._outlet_meters():
-            circuit = meter.circuit or "P-01"
+            circuit = self.circuit_of(meter)
             rt = self.dev_rt[meter.id]
             est = self.leak_estimate.setdefault(circuit, {"persist": 0})
             if rt["connection"] == "offline" or rt["value"] is None or not rt.get("valid", True):
@@ -515,7 +567,7 @@ class FarmService:
                 continue
             valves_sum = 0.0
             for v in self.valves():
-                if v.circuit != circuit:
+                if self.circuit_of(v) != circuit:
                     continue
                 vrt = self.dev_rt[v.id]
                 if vrt["connection"] == "offline":
@@ -525,6 +577,104 @@ class FarmService:
             diff = rt["value"] - valves_sum
             est.update({"meter": rt["value"], "valves": valves_sum, "diff": diff, "meter_id": meter.id})
             est["persist"] = est["persist"] + 1 if diff > self.settings.leak_threshold_lpm else 0
+
+    # ================================================================== real-device commands
+    def queue_command(self, d: Device, action: str, user: str, reason: str) -> CommandResult:
+        """Queue a command for a real device. It is delivered when the device next polls
+        (or sends telemetry) and must be confirmed within COMMAND_TIMEOUT_S."""
+        # a newer command replaces any that the device has not picked up yet
+        for row in self.db.query("SELECT id, data FROM commands WHERE device_id = ? AND status IN ('pending', 'delivered')",
+                                 (d.id,)):
+            data = json.loads(row["data"])
+            data.update(status="superseded", finished_at=self.now)
+            self.db.execute("UPDATE commands SET status = 'superseded', data = ? WHERE id = ?",
+                            (json.dumps(data), row["id"]))
+        cmd = {"id": uuid.uuid4().hex[:12], "device_id": d.id, "action": action, "created_at": self.now,
+               "requested_by": user, "reason": reason, "status": "pending"}
+        self.db.execute("INSERT INTO commands (id, device_id, created_at, status, data) VALUES (?, ?, ?, ?, ?)",
+                        (cmd["id"], d.id, self.now, "pending", json.dumps(cmd)))
+        self.db.commit()
+        if d.type == "valve":
+            self.dev_rt[d.id]["pending_command"] = {"id": cmd["id"], "action": action, "ts": self.now}
+        return CommandResult(ok=True, code="QUEUED", device_id=d.id, action=action,
+                             message=f"Command sent to {d.name}. Waiting for the device to confirm.",
+                             details={"command_id": cmd["id"]})
+
+    def take_commands(self, device_ids: list[str]) -> list[dict[str, Any]]:
+        """Pending commands for these devices; they are marked as delivered."""
+        if not device_ids:
+            return []
+        ph = ",".join("?" * len(device_ids))
+        rows = self.db.query(f"SELECT id, data FROM commands WHERE device_id IN ({ph}) "
+                             "AND status IN ('pending', 'delivered') ORDER BY created_at", device_ids)
+        out = []
+        for row in rows:
+            data = json.loads(row["data"])
+            if data["status"] == "pending":
+                data.update(status="delivered", delivered_at=self.now)
+                self.db.execute("UPDATE commands SET status = 'delivered', data = ? WHERE id = ?",
+                                (json.dumps(data), row["id"]))
+            out.append({k: data[k] for k in ("id", "device_id", "action", "created_at")})
+        self.db.commit()
+        return out
+
+    def ack_command(self, command_id: str, ok: bool, position: Optional[str], message: str) -> dict[str, Any]:
+        rows = self.db.query("SELECT data FROM commands WHERE id = ?", (command_id,))
+        if not rows:
+            raise KeyError("Command not found")
+        data = json.loads(rows[0]["data"])
+        if data["status"] not in ("pending", "delivered"):
+            return {"ok": True, "status": data["status"], "message": "The command was already closed."}
+        data.update(status="done" if ok else "failed", finished_at=self.now, result_message=message)
+        self.db.execute("UPDATE commands SET status = ?, data = ? WHERE id = ?",
+                        (data["status"], json.dumps(data), command_id))
+        d = self.devices.get(data["device_id"])
+        if d is not None and d.type == "valve":
+            rt = self.dev_rt[d.id]
+            if (rt.get("pending_command") or {}).get("id") == command_id:
+                rt["pending_command"] = None
+            if position in ("open", "closed"):
+                rt["readings"]["position"] = position
+                rt["last_seen"] = self.now
+                if position == "open" and rt.get("open_since") is None:
+                    rt["open_since"] = self.now
+            if ok:
+                rt["command_failed"] = None
+                self.log_event("valve_opened" if data["action"] == "open" else "valve_closed",
+                               f"{d.name} {'opened' if data['action'] == 'open' else 'closed'}",
+                               "Confirmed by the device.", zone_id=d.zone_id, device_id=d.id)
+            else:
+                rt["command_failed"] = {"code": "NO_ACK", "message": message or f"{d.name} could not carry out the command.",
+                                        "action": data["action"], "ts": self.now}
+                self.log_event("command_failed", f"Command failed: {data['action']} {d.name}",
+                               message or "The device reported that it could not carry out the command.",
+                               severity="warning", zone_id=d.zone_id, device_id=d.id, data={"code": "DEVICE_ERROR"})
+        self.after_command()
+        return {"ok": True, "status": data["status"]}
+
+    def _expire_commands(self) -> None:
+        for v in self.valves():
+            rt = self.dev_rt[v.id]
+            pc = rt.get("pending_command")
+            if not pc or self.now - pc["ts"] < COMMAND_TIMEOUT_S:
+                continue
+            rt["pending_command"] = None
+            rows = self.db.query("SELECT data FROM commands WHERE id = ?", (pc["id"],))
+            if rows:
+                data = json.loads(rows[0]["data"])
+                data.update(status="expired", finished_at=self.now)
+                self.db.execute("UPDATE commands SET status = 'expired', data = ? WHERE id = ?",
+                                (json.dumps(data), pc["id"]))
+            if rt["readings"].get("position") != rt.get("desired"):
+                msg = (f"{v.name} did not confirm the command within {COMMAND_TIMEOUT_S / 60:.0f} minutes. "
+                       "Check that the device is powered and polling for commands.")
+                rt["command_failed"] = {"code": "TIMEOUT", "message": msg, "action": pc["action"], "ts": self.now}
+                self.log_event("command_failed", f"Command failed: {pc['action']} {v.name}", msg,
+                               severity="warning", zone_id=v.zone_id, device_id=v.id, data={"code": "TIMEOUT"})
+
+    def commands_log(self, limit: int = 50) -> list[dict[str, Any]]:
+        return [json.loads(r["data"]) for r in
+                self.db.query("SELECT data FROM commands ORDER BY created_at DESC LIMIT ?", (limit,))]
 
     # ================================================================== metrics
     def valves(self) -> list[Device]:
@@ -554,7 +704,7 @@ class FarmService:
         return round(z.area_ha * crop.daily_water_target_l_per_ha) if crop else None
 
     def line_pressure(self, circuit: str) -> Optional[float]:
-        sensors = [d for d in self.devices.values() if d.type == "pressure_sensor" and d.circuit == circuit]
+        sensors = [d for d in self.devices.values() if d.type == "pressure_sensor" and self.circuit_of(d) == circuit]
         sensors.sort(key=lambda d: d.zone_id is not None)
         for d in sensors:
             rt = self.dev_rt[d.id]
@@ -563,12 +713,12 @@ class FarmService:
         return None
 
     def expected_valve_flow(self, v: Device) -> float:
-        p = self.line_pressure(v.circuit or "P-01")
+        p = self.line_pressure(self.circuit_of(v))
         p = 3.0 if p is None else p
         return (v.nominal_flow_lpm or 0) * math.sqrt(max(p, 0.0) / 3.0)
 
     def pump_available(self, circuit: str) -> bool:
-        rt = self.dev_rt.get(circuit)
+        rt = self.dev_rt.get(circuit) if circuit != MAINS else None
         if rt is None:
             return True
         if rt["connection"] == "offline":
@@ -594,7 +744,7 @@ class FarmService:
         return dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
     def _compute_zone_metrics(self) -> None:
-        ws = self.dev_rt.get("WS-01")
+        ws = self.dev_rt.get(self.weather_station_id() or "")
         ws_ok = ws is not None and ws["connection"] != "offline"
         midnight = self.local_midnight()
         for zid, z in self.zones.items():
@@ -610,8 +760,8 @@ class FarmService:
             flow = sum((self.dev_rt[v.id]["readings"].get("flow") or 0.0) for v in valves
                        if self.dev_rt[v.id]["connection"] != "offline")
             ps = [d for d in devs if d.type == "pressure_sensor" and self._sensor_ok(d.id)]
-            circuit = valves[0].circuit if valves else "P-01"
-            pressure = self.dev_rt[ps[0].id]["value"] if ps else self.line_pressure(circuit or "P-01")
+            circuit = self.circuit_of(valves[0]) if valves else self.main_circuit()
+            pressure = self.dev_rt[ps[0].id]["value"] if ps else self.line_pressure(circuit)
             open_valves = [v.id for v in valves if self.dev_rt[v.id]["readings"].get("position") == "open"]
             zrt = self.zone_rt[zid]
             self.zone_metrics[zid] = {
@@ -835,7 +985,7 @@ class FarmService:
                 "runtime": {k: rt.get(k) for k in (
                     "connection", "last_seen", "battery", "signal", "readings", "quality", "error_codes",
                     "value", "valid", "status", "status_text", "issues", "missed_pct", "desired",
-                    "open_since", "last_activation", "runtime_today_s", "command_failed")},
+                    "open_since", "last_activation", "runtime_today_s", "command_failed", "pending_command")},
             })
         zones = []
         for zid, z in self.zones.items():
@@ -862,7 +1012,7 @@ class FarmService:
         for s in self.schedules.values():
             schedules.append({**s.model_dump(), "next_run": next_run(s, now, self.tz) if s.enabled else None,
                               "repeat_text": describe_repeat(s), "zone_name": self.zone_name(s.zone_id)})
-        ws = self.dev_rt.get("WS-01", {})
+        ws = self.dev_rt.get(self.weather_station_id() or "", {})
         weather_now = dict(ws.get("readings", {}))
         weather_now["condition"] = self.weather.current().get("condition")
         weather_now["station_online"] = ws.get("connection") not in ("offline", "unknown")
@@ -948,8 +1098,8 @@ class FarmService:
         upcoming.sort(key=lambda u: u["at"])
         moist = [m["moisture"] for m in self.zone_metrics.values() if m.get("moisture") is not None]
         soilt = [m["soil_temperature"] for m in self.zone_metrics.values() if m.get("soil_temperature") is not None]
-        ws = self.dev_rt.get("WS-01", {})
-        ps = self.dev_rt.get("PS-01", {})
+        ws = self.dev_rt.get(self.weather_station_id() or "", {})
+        ps = self.dev_rt.get(self.main_pressure_id() or "", {})
         attention = [{"zone_id": zid, "zone_name": self.zone_name(zid), "health": zm.get("health"),
                       "text": zm.get("health_text")}
                      for zid, zm in self.zone_metrics.items() if zm.get("health") in ("warning", "critical")]
@@ -981,7 +1131,7 @@ class FarmService:
                         "by": zrt.get("paused_by")}
                        for zid, zrt in self.zone_rt.items() if zrt.get("paused")],
             "attention": attention,
-            "tank_level": self.dev_rt.get("T-01", {}).get("readings", {}).get("level"),
+            "tank_level": self.dev_rt.get(self.tank_id() or "", {}).get("readings", {}).get("level"),
         }
 
     # ================================================================== admin / testing
@@ -992,6 +1142,8 @@ class FarmService:
         self.weather.apply_preset("normal", self.now)
         self.dedup.clear()
         for did, d in self.devices.items():
+            if d.source != "simulated":
+                continue  # real devices keep what they last reported
             old = self.dev_rt[did]
             rt = self._new_dev_rt(d)
             rt["last_seen"] = old.get("last_seen")
@@ -1036,6 +1188,8 @@ class FarmService:
             raise KeyError("Device not found")
         if d.type not in SENSOR_TYPES:
             raise ValueError("Readings can only be set on sensors")
+        if d.source != "simulated":
+            raise ValueError("This is a real device: its readings come from the device itself")
         msg = self.provider.set_sensor_value(device_id, value, hold)
         if d.type == "soil_moisture_sensor" and d.zone_id:
             for o in self.devices.values():
@@ -1063,7 +1217,7 @@ class FarmService:
                         (rec.id, device_id, rec.ts, rec.model_dump_json()))
         d.last_maintenance_at = self.now
         self.persist_config("device", d)
-        if d.battery_powered and "battery" in kind.lower():
+        if d.battery_powered and "battery" in kind.lower() and d.source == "simulated":
             try:
                 self.provider.set_battery(device_id, 100)
             except ValueError:

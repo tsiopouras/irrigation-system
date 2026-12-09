@@ -36,6 +36,18 @@ class IrrigationController:
         rt["desired"] = target
         if target == "closed" and prev_desired != "closed":
             rt["closed_at"] = s.now  # flow takes a moment to stop after a valve closes
+        if v.source == "external":
+            result = s.queue_command(v, action, user, reason)
+            s.log_event("command_sent", f"Command sent: {action} {v.name}",
+                        f"Requested by {user}" + (f" ({reason})" if reason else "")
+                        + ". Waiting for the device to confirm.", zone_id=v.zone_id, device_id=valve_id)
+            rt["command_failed"] = None
+            if target == "open":
+                rt["last_activation"] = s.now
+            else:
+                s.close_valve_runtime(valve_id)
+            s.audit(user, f"valve.{action}", valve_id, True, result.message)
+            return result
         result = s.provider.send_command(
             DeviceCommand(device_id=valve_id, action=action, requested_by=user, reason=reason),  # type: ignore[arg-type]
             s.now,
