@@ -15,6 +15,70 @@
   --color-water-500: #2b87bd;
   --color-water-600: #1f6f9f;
   --color-water-700: #185a82;
+  /* Theme tokens. Solid fills keep white text at 4.5:1 or better in both themes. */
+  --color-surface: #ffffff;
+  --color-accent: #1b5631;
+  --color-accent-strong: #164528;
+  --color-waterbtn: #1f6f9f;
+  --color-waterbtn-strong: #185a82;
+  --color-danger: #c81e1e;
+  --color-danger-strong: #a51818;
+  --color-warn: #c2410c;
+  --color-warn-strong: #9a3412;
+}
+
+/* Dark theme: the same idea at night. Tints become deep fields, text colours become light.
+   Applied by the "dark" class on <html> (set from the user's choice or the system/viewer theme). */
+@custom-variant dark (&:where(.dark, .dark *));
+:root.dark {
+  color-scheme: dark;
+  --color-surface: #161b19;
+  --color-accent: #23824a;
+  --color-accent-strong: #1b6b3c;
+  --color-danger: #c42323;
+  --color-danger-strong: #a11c1c;
+  --color-gray-50: #0e1210;
+  --color-gray-100: #1b2220;
+  --color-gray-200: #2a3330;
+  --color-gray-300: #3b4642;
+  --color-gray-400: #6f7c76;
+  --color-gray-500: #9ba7a1;
+  --color-gray-600: #b5bfba;
+  --color-gray-700: #cdd5d1;
+  --color-gray-800: #e1e7e4;
+  --color-gray-900: #f1f4f2;
+  --color-red-50: #2b1314;
+  --color-red-100: #3f1a1b;
+  --color-red-200: #6b2426;
+  --color-red-300: #8f3134;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-orange-50: #2b1a0e;
+  --color-orange-100: #3f2511;
+  --color-orange-200: #6b3a14;
+  --color-orange-300: #8a4a17;
+  --color-orange-500: #fb923c;
+  --color-orange-700: #fdba74;
+  --color-orange-800: #fed7aa;
+  --color-amber-300: #a16207;
+  --color-amber-600: #fbbf24;
+  --color-brand-50: #13251a;
+  --color-brand-100: #1a3324;
+  --color-brand-200: #24503a;
+  --color-brand-500: #4caf72;
+  --color-brand-600: #5cc285;
+  --color-brand-700: #86d6a5;
+  --color-brand-800: #b0e6c4;
+  --color-brand-900: #d6f3e1;
+  --color-water-50: #10222e;
+  --color-water-100: #173447;
+  --color-water-500: #4aa3d6;
+  --color-water-600: #6bb8e3;
+  --color-water-700: #93cdee;
+  --color-violet-50: #221a35;
+  --color-violet-200: #4c3b78;
+  --color-violet-700: #c4b5fd;
 }
 
 html, body, #root {
@@ -35,16 +99,19 @@ body {
   font-family: inherit;
   background: #eef2ec;
 }
+.dark .leaflet-container {
+  background: #0b0f0d;
+}
 .map-marker {
   background: transparent;
   border: none;
 }
 .zone-label {
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #d1d5db;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  border: 1px solid var(--color-gray-300);
   border-radius: 4px;
   box-shadow: none;
-  color: #1f2937;
+  color: var(--color-gray-900);
   font-size: 11px;
   font-weight: 600;
   padding: 1px 5px;
@@ -71,3 +138,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .irrigating-path, .pulse-critical { animation: none; }
 }
+
+/* Leaflet tooltips and zoom buttons follow the theme */
+.dark .leaflet-tooltip { background: var(--color-surface); color: var(--color-gray-900); border-color: var(--color-gray-300); }
+.dark .leaflet-tooltip-top:before { border-top-color: var(--color-surface); }
+.dark .leaflet-bar a { background: var(--color-surface); color: var(--color-gray-900); border-color: var(--color-gray-300); }

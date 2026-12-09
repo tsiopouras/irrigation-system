@@ -33,7 +33,7 @@ export default function App() {
       <div className="min-h-screen bg-gray-50">
         <Loading>
           <span>Connecting to the farm server…</span>
-          <span className="max-w-sm text-center text-xs text-gray-400">
+          <span className="max-w-sm text-center text-xs text-gray-500">
             On first start the server generates 30 days of simulated history. This takes about 15 seconds.
           </span>
         </Loading>

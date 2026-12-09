@@ -38,7 +38,7 @@ export function ValveButtons({ valve, size = 'sm' }: { valve: Device; size?: 'sm
       failure: `The valve did not ${action}`,
     })
   }
-  if (!can) return <span className="text-xs text-gray-400">View only</span>
+  if (!can) return <span className="text-xs text-gray-500">View only</span>
   return isOpen ? (
     <Button size={size} icon={<PowerOff className="h-3.5 w-3.5" />} onClick={() => act('close')}>
       Close
@@ -59,7 +59,7 @@ export function ZoneButtons({ zone, compact }: { zone: Zone; compact?: boolean }
   const valves = snap.devices.filter((d) => d.zone_id === zone.id && d.type === 'valve')
   const running = !!zone.runtime.run || zone.metrics.open_valves.length > 0
   const rec = snap.recommendations.find((r) => r.zone_id === zone.id && r.type === 'delay_rain')
-  if (!can) return <span className="text-xs text-gray-400">View only (your role cannot control equipment)</span>
+  if (!can) return <span className="text-xs text-gray-500">View only (your role cannot control equipment)</span>
   const size = compact ? 'sm' : 'md'
 
   const start = async () => {

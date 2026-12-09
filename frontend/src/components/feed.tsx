@@ -28,7 +28,7 @@ export function AlertItem({ alert, compact, onChanged }: { alert: Alert; compact
     onChanged?.()
   }
   return (
-    <div className={clsx('rounded-lg border bg-white p-3', alert.status === 'resolved' ? 'border-gray-200 opacity-80' : alert.severity === 'critical' ? 'border-red-200' : alert.severity === 'warning' ? 'border-orange-200' : 'border-gray-200')}>
+    <div className={clsx('rounded-lg border bg-surface p-3', alert.status === 'resolved' ? 'border-gray-200 opacity-80' : alert.severity === 'critical' ? 'border-red-200' : alert.severity === 'warning' ? 'border-orange-200' : 'border-gray-200')}>
       <div className="flex gap-2.5">
         <SeverityIcon severity={alert.severity} className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="min-w-0 flex-1">
@@ -117,9 +117,9 @@ const EVENT_DOT: Record<string, string> = {
   valve_opened: 'bg-water-500',
   valve_closed: 'bg-water-500',
   rain_started: 'bg-water-500',
-  alert_raised: 'bg-orange-500',
-  alert_escalated: 'bg-red-600',
-  command_failed: 'bg-red-600',
+  alert_raised: 'bg-warn',
+  alert_escalated: 'bg-danger',
+  command_failed: 'bg-danger',
   alert_resolved: 'bg-brand-500',
   device_reconnected: 'bg-brand-500',
   device_offline: 'bg-gray-400',
@@ -132,7 +132,7 @@ export function EventFeed({ events, limit = 12 }: { events: EventItem[]; limit?:
     <ol className="space-y-0">
       {events.slice(0, limit).map((e) => (
         <li key={e.id} className="relative flex gap-3 pb-3 pl-1">
-          <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', e.severity === 'critical' ? 'bg-red-600' : e.severity === 'warning' && !EVENT_DOT[e.type] ? 'bg-orange-500' : EVENT_DOT[e.type] ?? 'bg-gray-300')} />
+          <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', e.severity === 'critical' ? 'bg-danger' : e.severity === 'warning' && !EVENT_DOT[e.type] ? 'bg-warn' : EVENT_DOT[e.type] ?? 'bg-gray-300')} />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-sm text-gray-900">{e.title}</span>
@@ -152,9 +152,9 @@ export function RecommendationCard({ rec }: { rec: Recommendation }) {
   const [open, setOpen] = useState(false)
   const tone = rec.priority === 'high' ? 'border-l-orange-500' : rec.type === 'delay_rain' || rec.type === 'skip_rain' ? 'border-l-water-500' : 'border-l-brand-500'
   return (
-    <div className={clsx('rounded-md border border-l-4 border-gray-200 bg-white p-3', tone)}>
+    <div className={clsx('rounded-md border border-l-4 border-gray-200 bg-surface p-3', tone)}>
       <div className="flex items-start gap-2">
-        <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
+        <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-gray-900">{rec.title}</div>
           <p className="mt-0.5 text-sm text-gray-600">{rec.message}</p>

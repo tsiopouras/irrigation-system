@@ -63,10 +63,10 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
         subtitle={`Generated ${fmtDateTime(r.generated_at)} by ${r.generated_by} · from simulated data`}
         actions={
           <>
-            <a href={`/api/reports/${r.id}/export.pdf`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-white px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
+            <a href={`/api/reports/${r.id}/export.pdf`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
               <FileText className="h-3.5 w-3.5" /> PDF
             </a>
-            <a href={`/api/reports/${r.id}/export.csv`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-white px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
+            <a href={`/api/reports/${r.id}/export.csv`} className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 bg-surface px-2 text-xs font-medium text-gray-800 hover:bg-gray-50">
               <FileSpreadsheet className="h-3.5 w-3.5" /> CSV
             </a>
             {canDelete && <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={remove} aria-label="Delete report" />}
@@ -109,10 +109,10 @@ function ReportView({ report, onDeleted }: { report: Report; onDeleted: () => vo
                     </div>
                   </td>
                   <td className="num px-3 py-2 text-right">{litres(z.litres)}</td>
-                  <td className={clsx('num px-3 py-2 text-right', z.percent_of_target !== null && z.percent_of_target > 120 && 'text-orange-600')}>{z.percent_of_target === null ? '—' : `${z.percent_of_target}%`}</td>
+                  <td className={clsx('num px-3 py-2 text-right', z.percent_of_target !== null && z.percent_of_target > 120 && 'text-orange-700')}>{z.percent_of_target === null ? '—' : `${z.percent_of_target}%`}</td>
                   <td className="num px-3 py-2 text-right">
                     {z.irrigation_events}
-                    {z.runs_when_wet > 0 && <div className="text-xs text-orange-600">{z.runs_when_wet} when wet</div>}
+                    {z.runs_when_wet > 0 && <div className="text-xs text-orange-700">{z.runs_when_wet} when wet</div>}
                   </td>
                   <td className="num px-3 py-2 text-xs">
                     {z.moisture.start === null ? (
@@ -256,7 +256,7 @@ export default function Reports() {
         <div>
           {!selected ? (
             <Card>
-              <Empty icon={<FileText className="h-6 w-6 text-gray-300" />}>Select a saved report or generate a new one.</Empty>
+              <Empty icon={<FileText className="h-6 w-6 text-gray-500" />}>Select a saved report or generate a new one.</Empty>
             </Card>
           ) : current.loading && !current.data ? (
             <div className="h-64 animate-pulse rounded-lg bg-gray-100" />

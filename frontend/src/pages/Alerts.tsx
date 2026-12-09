@@ -60,7 +60,7 @@ export default function Alerts() {
             ]}
           />
           <div className="relative">
-            <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-400" />
+            <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
             <Input className="w-48 pl-7" placeholder="Search text or device ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search alerts" />
           </div>
           <Select className="w-auto" value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Severity">
@@ -104,7 +104,7 @@ export default function Alerts() {
         <div className="h-40 animate-pulse rounded-lg bg-gray-100" />
       ) : alerts.length === 0 ? (
         <Card>
-          <Empty icon={<BellOff className="h-6 w-6 text-gray-300" />}>{status === 'open' ? 'No open alerts. Everything is running normally.' : 'No alerts match these filters.'}</Empty>
+          <Empty icon={<BellOff className="h-6 w-6 text-gray-500" />}>{status === 'open' ? 'No open alerts. Everything is running normally.' : 'No alerts match these filters.'}</Empty>
         </Card>
       ) : (
         <div className="space-y-2">

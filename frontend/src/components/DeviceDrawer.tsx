@@ -36,10 +36,10 @@ export const CHART_METRIC: Partial<Record<DeviceType, { metric: string; unit: st
 }
 
 export function BatteryText({ value }: { value: number | null }) {
-  if (value === null || value === undefined) return <span className="text-gray-400">mains</span>
+  if (value === null || value === undefined) return <span className="text-gray-500">mains</span>
   const low = value < 20
   return (
-    <span className={low ? 'font-medium text-orange-600' : 'text-gray-700'}>
+    <span className={low ? 'font-medium text-orange-700' : 'text-gray-700'}>
       {low ? <BatteryLow className="mr-1 inline h-3.5 w-3.5" /> : <Battery className="mr-1 inline h-3.5 w-3.5" />}
       {num(value, 0)}%
     </span>

@@ -314,7 +314,7 @@ function Users() {
                   <td className="px-4 py-1.5">{p}</td>
                   {roles.map((r) => (
                     <td key={r} className="px-3 py-1.5 text-center">
-                      {allowed.includes(r) ? <span className="text-brand-600">✓</span> : <span className="text-gray-300">—</span>}
+                      {allowed.includes(r) ? <span className="text-brand-600">✓</span> : <span className="text-gray-500">—</span>}
                     </td>
                   ))}
                 </tr>
@@ -376,7 +376,7 @@ function IntegrationsTab() {
             <div key={a.kind} className="rounded-md border border-gray-200 p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-medium">
-                  <Plug className="h-4 w-4 text-gray-400" /> {a.title}
+                  <Plug className="h-4 w-4 text-gray-500" /> {a.title}
                 </div>
                 <Badge>Not configured</Badge>
               </div>
@@ -459,7 +459,7 @@ export default function Settings() {
       <PageHeader title="Settings" description="Farm details, thresholds, monitoring rules, notifications, users and integrations. Settings are saved in the database and survive restarts and simulation resets." />
       <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1" role="tablist">
         {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={clsx('shrink-0 rounded-md px-3 py-1.5 text-sm font-medium', tab === t.id ? 'bg-brand-700 text-white' : 'text-gray-600 hover:bg-gray-100')}>
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={clsx('shrink-0 rounded-md px-3 py-1.5 text-sm font-medium', tab === t.id ? 'bg-accent text-white' : 'text-gray-600 hover:bg-gray-100')}>
             {t.label}
           </button>
         ))}

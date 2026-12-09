@@ -175,7 +175,7 @@ export default function ZoneDetail() {
                 return (
                   <li key={d.id}>
                     <button onClick={() => openDevice(d.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50">
-                      <Icon className="h-4 w-4 shrink-0 text-gray-400" />
+                      <Icon className="h-4 w-4 shrink-0 text-gray-500" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium text-gray-900">
                           {d.name} <span className="font-normal text-gray-500">· {d.id}</span>

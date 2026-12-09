@@ -51,7 +51,7 @@ export default function Equipment() {
           <button
             key={h}
             onClick={() => setParam('status', status === h ? 'all' : h)}
-            className={clsx('rounded-lg border bg-white p-3 text-left shadow-xs', status === h ? 'border-brand-600 ring-1 ring-brand-600' : 'border-gray-200 hover:border-gray-300')}
+            className={clsx('rounded-lg border bg-surface p-3 text-left shadow-xs', status === h ? 'border-brand-600 ring-1 ring-brand-600' : 'border-gray-200 hover:border-gray-300')}
           >
             <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
               <StatusDot status={h} /> {HEALTH_LABEL[h]}
@@ -72,7 +72,7 @@ export default function Equipment() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-gray-900">{a.title}</span>
                       {a.device_ids.map((id) => (
-                        <button key={id} onClick={() => openDevice(id)} className="rounded bg-white px-1.5 text-xs font-medium text-water-700 ring-1 ring-gray-200 hover:underline">
+                        <button key={id} onClick={() => openDevice(id)} className="rounded bg-surface px-1.5 text-xs font-medium text-water-700 ring-1 ring-gray-200 hover:underline">
                           {id}
                         </button>
                       ))}
@@ -105,7 +105,7 @@ export default function Equipment() {
         actions={
           <div className="flex flex-wrap gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-400" />
+              <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
               <Input className="w-40 pl-7" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <Select className="w-auto" value={type} onChange={(e) => setParam('type', e.target.value)} aria-label="Type">
@@ -160,7 +160,7 @@ export default function Equipment() {
                   <tr key={d.id} className="cursor-pointer hover:bg-gray-50" onClick={() => openDevice(d.id)}>
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 shrink-0 text-gray-400" />
+                        <Icon className="h-4 w-4 shrink-0 text-gray-500" />
                         <div className="min-w-0">
                           <div className="font-medium text-gray-900">{d.name}</div>
                           <div className="text-xs text-gray-500">
@@ -169,7 +169,7 @@ export default function Equipment() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-gray-700">{z?.name ?? <span className="text-gray-400">shared</span>}</td>
+                    <td className="px-3 py-2 text-gray-700">{z?.name ?? <span className="text-gray-500">shared</span>}</td>
                     <td className="num px-3 py-2">{deviceReading(d)}</td>
                     <td className="px-3 py-2">
                       <HealthBadge status={d.runtime.status} />
@@ -177,10 +177,10 @@ export default function Equipment() {
                     </td>
                     <td className="num px-3 py-2 text-xs text-gray-600">
                       {ago(d.runtime.last_seen, snap.sim.now)}
-                      {d.runtime.connection === 'intermittent' && <div className="text-orange-600">intermittent</div>}
+                      {d.runtime.connection === 'intermittent' && <div className="text-orange-700">intermittent</div>}
                     </td>
-                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-400">mains</span>}</td>
-                    <td className={clsx('px-3 py-2 text-xs', overdue ? 'font-medium text-orange-600' : 'text-gray-600')}>
+                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">mains</span>}</td>
+                    <td className={clsx('px-3 py-2 text-xs', overdue ? 'font-medium text-orange-700' : 'text-gray-600')}>
                       {overdue && <Wrench className="mr-1 inline h-3.5 w-3.5" />}
                       {overdue ? 'due ' : 'next '}
                       {fmtDate(due)}

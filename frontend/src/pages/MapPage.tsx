@@ -10,6 +10,7 @@ import { draftFrom, ZoneFormModal } from '../components/ZoneForm'
 import { Badge, Button, toneOf, HealthBadge, KeyValue, MoistureBar, Select, SimTag } from '../components/ui'
 import { api } from '../lib/api'
 import { deviceReading, fmtTime, litres, num, TYPE_LABEL } from '../lib/format'
+import { usePrefs } from '../lib/prefs'
 import { runAction, useCan, useSnap, useStore } from '../lib/store'
 import type { Device, DeviceType, Health, Zone } from '../lib/types'
 import { ZoneStatusBadge } from './Overview'
@@ -54,16 +55,17 @@ const GLYPH: Record<DeviceType, string> = {
 /** Farm coordinates are metres on a local grid: x east, y north. Leaflet's CRS.Simple uses [lat, lng] = [y, x]. */
 const ll = (x: number, y: number): [number, number] => [y, x]
 
-function deviceIcon(d: Device, selected: boolean, editing: boolean) {
+function deviceIcon(d: Device, selected: boolean, editing: boolean, dark: boolean) {
   const st = d.runtime.status
   const isValve = d.type === 'valve'
   const open = isValve && d.runtime.readings.position === 'open'
   const big = d.type === 'pump' || d.type === 'tank' || d.type === 'gateway' || d.type === 'weather_station'
   const size = big ? 26 : 20
-  const fill = isValve ? (open ? '#1f6f9f' : '#ffffff') : '#ffffff'
-  const text = isValve && open ? '#ffffff' : '#374151'
+  const base = dark ? '#161b19' : '#ffffff'
+  const fill = isValve && open ? '#1f6f9f' : base
+  const text = isValve && open ? '#ffffff' : dark ? '#e1e7e4' : '#374151'
   const ring = toneOf(st).hex
-  const html = `<div class="${st === 'critical' ? 'pulse-critical' : ''}" style="width:${size}px;height:${size}px;border-radius:${isValve ? '4px' : '50%'};background:${fill};border:2.5px solid ${st === 'ok' ? (isValve ? '#1f6f9f' : '#4b5563') : ring};display:flex;align-items:center;justify-content:center;font:600 ${big ? 13 : 10}px/1 Inter,system-ui,sans-serif;color:${text};box-shadow:${selected ? '0 0 0 3px #f59e0b' : '0 1px 2px rgba(0,0,0,.25)'};${st === 'offline' ? 'opacity:.6;border-style:dashed;' : ''}${editing ? 'cursor:move;' : ''}">${GLYPH[d.type]}</div>`
+  const html = `<div class="${st === 'critical' ? 'pulse-critical' : ''}" style="width:${size}px;height:${size}px;border-radius:${isValve ? '4px' : '50%'};background:${fill};border:2.5px solid ${st === 'ok' ? (isValve ? (dark ? '#4aa3d6' : '#1f6f9f') : dark ? '#9ba7a1' : '#4b5563') : ring};display:flex;align-items:center;justify-content:center;font:600 ${big ? 13 : 10}px/1 Inter,system-ui,sans-serif;color:${text};box-shadow:${selected ? '0 0 0 3px #f59e0b' : '0 1px 2px rgba(0,0,0,.25)'};${st === 'offline' ? 'opacity:.6;border-style:dashed;' : ''}${editing ? 'cursor:move;' : ''}">${GLYPH[d.type]}</div>`
   return L.divIcon({ html, className: 'map-marker', iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
 }
 
@@ -117,6 +119,7 @@ export default function MapPage() {
   const [draw, setDraw] = useState<DrawState>(null)
   const [newZonePoly, setNewZonePoly] = useState<[number, number][] | null>(null)
   const [showLayers, setShowLayers] = useState(false)
+  const dark = usePrefs((s) => s.dark)
   const W = snap.farm.width_m
   const H = snap.farm.height_m
 
@@ -172,7 +175,7 @@ export default function MapPage() {
   return (
     <div className="-mx-3 -mt-4 flex h-[calc(100dvh-3.5rem-4rem)] flex-col sm:-mx-5 lg:h-[calc(100dvh-3.5rem)] lg:flex-row">
       {/* Zone list */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-gray-200 bg-white xl:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-gray-200 bg-surface xl:flex">
         <div className="border-b border-gray-100 px-3 py-2.5">
           <h1 className="text-sm font-semibold">Farm map</h1>
           <p className="text-xs text-gray-500">Schematic layout on a local grid (metres). Not GPS surveyed.</p>
@@ -220,7 +223,7 @@ export default function MapPage() {
           <FitBounds w={W} h={H} />
           <ZoomControl position="bottomleft" />
           <ClickCapture onClick={onMapClick} />
-          <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: '#9ca3af', weight: 1, fillColor: '#f7f8f4', fillOpacity: 1, interactive: false }} />
+          <Rectangle bounds={[[0, 0], [H, W]]} pathOptions={{ color: dark ? '#3b4642' : '#9ca3af', weight: 1, fillColor: dark ? '#121714' : '#f7f8f4', fillOpacity: 1, interactive: false }} />
           {snap.farm.boundary.length > 2 && <Polygon positions={snap.farm.boundary.map(([x, y]) => ll(x, y))} pathOptions={{ color: '#6b7280', weight: 1.5, dashArray: '8 6', fill: false, interactive: false }} />}
 
           {layers.zones &&
@@ -254,7 +257,7 @@ export default function MapPage() {
             <Marker
               key={d.id + (editLayout ? '-e' : '')}
               position={ll(d.position.x, d.position.y)}
-              icon={deviceIcon(d, sel?.id === d.id, editLayout)}
+              icon={deviceIcon(d, sel?.id === d.id, editLayout, dark)}
               draggable={editLayout}
               eventHandlers={{
                 click: () => !draw && setSel({ kind: 'device', id: d.id }),
@@ -292,7 +295,7 @@ export default function MapPage() {
                 Layers
               </Button>
               {showLayers && (
-                <div className="absolute top-full left-0 mt-1 w-48 rounded-md border border-gray-200 bg-white p-2 shadow-lg">
+                <div className="absolute top-full left-0 mt-1 w-48 rounded-md border border-gray-200 bg-surface p-2 shadow-lg">
                   {LAYERS.map((l) => (
                     <label key={l.key} className="flex items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-gray-50">
                       <input type="checkbox" checked={layers[l.key]} onChange={(e) => setLayers({ ...layers, [l.key]: e.target.checked })} className="accent-brand-700" />
@@ -313,13 +316,13 @@ export default function MapPage() {
               </>
             )}
           </div>
-          <span className="pointer-events-auto hidden rounded bg-white/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">Schematic, simulated layout · 1 grid unit = 1 m</span>
+          <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">Schematic, simulated layout · 1 grid unit = 1 m</span>
         </div>
 
-        {editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-gray-900/85 px-3 py-1.5 text-xs text-white">Drag a marker to its installed position. Changes are saved immediately.</div>}
+        {editLayout && <div className="absolute bottom-3 left-1/2 z-[500] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-white">Drag a marker to its installed position. Changes are saved immediately.</div>}
 
         {draw && (
-          <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(34rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-white p-2.5 shadow-lg">
+          <div className="absolute bottom-3 left-1/2 z-[500] flex w-[min(34rem,calc(100%-1rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-surface p-2.5 shadow-lg">
             <PenLine className="h-4 w-4 text-amber-600" />
             <span className="flex-1 text-sm">
               {draw.target === 'new' ? 'New zone' : `Redraw ${snap.zones.find((z) => z.id === draw.target)?.name}`}: click the map to add corner points ({draw.points.length} so far, at least 3).
@@ -337,7 +340,7 @@ export default function MapPage() {
         )}
 
         {/* Legend */}
-        <div className="absolute right-2 bottom-2 z-[400] hidden rounded-md border border-gray-200 bg-white/95 p-2 text-[11px] text-gray-600 shadow-sm md:block">
+        <div className="absolute right-2 bottom-2 z-[400] hidden rounded-md border border-gray-200 bg-surface/95 p-2 text-[11px] text-gray-600 shadow-sm md:block">
           <div className="mb-1 font-semibold text-gray-800">Legend</div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
             <span><b>V</b> valve (blue = open)</span>
@@ -354,8 +357,8 @@ export default function MapPage() {
 
       {/* Detail panel */}
       {(selZone || selDevice) && (
-        <aside className="max-h-[55%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-4 py-2.5">
+        <aside className="max-h-[55%] shrink-0 overflow-y-auto border-t border-gray-200 bg-surface lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-surface px-4 py-2.5">
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold">{selZone?.name ?? selDevice?.name}</div>
               <div className="text-xs text-gray-500">{selZone ? `${selZone.crop_name} · ${num(selZone.area_ha, 2)} ha` : selDevice && `${selDevice.id} · ${TYPE_LABEL[selDevice.type]}`}</div>

@@ -100,7 +100,7 @@ function ScheduleForm({ schedule, onClose }: { schedule?: Schedule; onClose: () 
                     key={name}
                     type="button"
                     onClick={() => setRep({ days: on ? d.repeat.days.filter((x) => x !== i) : [...d.repeat.days, i].sort() })}
-                    className={clsx('rounded border px-2 py-1 text-xs font-medium', on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')}
+                    className={clsx('rounded border px-2 py-1 text-xs font-medium', on ? 'border-accent bg-accent text-white' : 'border-gray-300 bg-surface text-gray-700 hover:bg-gray-50')}
                     aria-pressed={on}
                   >
                     {name}
@@ -250,7 +250,7 @@ export default function Schedules() {
                             <div className="text-gray-500">{until(s.next_run, snap.sim.now)}</div>
                           </>
                         ) : (
-                          <span className="text-gray-400">—</span>
+                          <span className="text-gray-500">—</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-xs">
@@ -260,7 +260,7 @@ export default function Schedules() {
                             <div className={clsx('max-w-56', s.last_result?.toLowerCase().includes('skip') || s.last_result?.toLowerCase().includes('fail') ? 'text-orange-700' : 'text-gray-500')}>{s.last_result}</div>
                           </>
                         ) : (
-                          <span className="text-gray-400">not run yet</span>
+                          <span className="text-gray-500">not run yet</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5">

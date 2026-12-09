@@ -41,7 +41,7 @@ export default function Weather() {
         <Stat label="Evaporation (ET₀)" value={num(w.et0, 2)} unit="mm/h" hint="How fast soil and crops lose water" />
       </div>
 
-      <div className={`rounded-lg border p-3 text-sm ${rain.mm >= 1 ? 'border-water-100 bg-water-50 text-water-700' : 'border-gray-200 bg-white text-gray-700'}`}>
+      <div className={`rounded-lg border p-3 text-sm ${rain.mm >= 1 ? 'border-water-100 bg-water-50 text-water-700' : 'border-gray-200 bg-surface text-gray-700'}`}>
         {rain.mm >= 1 ? (
           <>
             <b>Rain expected:</b> about {num(rain.mm, 1)} mm in the next 24 hours ({num(rain.probability, 0)}% chance), starting {until(rain.starts_at, snap.sim.now)} ({fmtTime(rain.starts_at)}).

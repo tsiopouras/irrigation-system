@@ -9,6 +9,9 @@ import {
   Gauge,
   LayoutDashboard,
   Map as MapIcon,
+  Moon,
+  Sun,
+  SunMoon,
   Menu,
   CloudSun,
   Settings,
@@ -22,6 +25,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ago, fmtClock } from '../lib/format'
+import { usePrefs } from '../lib/prefs'
 import { useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
 import { ConfirmHost, SeverityIcon, ToastHost } from './ui'
@@ -54,14 +58,14 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
           className={({ isActive }) =>
             clsx(
               'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
-              isActive ? 'bg-brand-700 text-white' : 'text-gray-700 hover:bg-gray-100',
+              isActive ? 'bg-accent text-white' : 'text-gray-700 hover:bg-gray-100',
             )
           }
         >
           {n.icon}
           <span className="flex-1">{n.label}</span>
           {n.to === '/alerts' && active > 0 && (
-            <span className={clsx('num rounded-full px-1.5 text-xs', snap.alert_counts.critical ? 'bg-red-600 text-white' : 'bg-orange-500 text-white')}>{active}</span>
+            <span className={clsx('num rounded-full px-1.5 text-xs', snap.alert_counts.critical ? 'bg-danger text-white' : 'bg-warn text-white')}>{active}</span>
           )}
         </NavLink>
       ))}
@@ -82,7 +86,7 @@ function Popover({ button, children, align = 'right' }: { button: (open: boolean
     <div className="relative" ref={ref}>
       {button(open, () => setOpen(!open))}
       {open && (
-        <div className={clsx('absolute top-full z-[1000] mt-1.5 w-[min(22rem,calc(100vw-1rem))] rounded-lg border border-gray-200 bg-white shadow-lg', align === 'right' ? 'right-0' : 'left-0')}>
+        <div className={clsx('absolute top-full z-[1000] mt-1.5 w-[min(22rem,calc(100vw-1rem))] rounded-lg border border-gray-200 bg-surface shadow-lg', align === 'right' ? 'right-0' : 'left-0')}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -98,7 +102,7 @@ function Notifications() {
       button={(_, toggle) => (
         <button onClick={toggle} className="relative rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={`Notifications, ${n.unread} unread`}>
           <Bell className="h-5 w-5" />
-          {n.unread > 0 && <span className="num absolute top-1 right-1 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 text-white">{n.unread > 99 ? '99+' : n.unread}</span>}
+          {n.unread > 0 && <span className="num absolute top-1 right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 text-white">{n.unread > 99 ? '99+' : n.unread}</span>}
         </button>
       )}
     >
@@ -151,7 +155,7 @@ function UserMenu() {
             <span className="block text-sm font-medium text-gray-900">{user?.name}</span>
             <span className="block text-xs text-gray-500 capitalize">{user?.role}</span>
           </span>
-          <ChevronDown className="hidden h-4 w-4 text-gray-400 md:block" />
+          <ChevronDown className="hidden h-4 w-4 text-gray-500 md:block" />
         </button>
       )}
     >
@@ -180,12 +184,34 @@ function UserMenu() {
   )
 }
 
+/** Language (ΕΛ/EN) and theme (system → light → dark) switches. */
+export function DisplayToggles() {
+  const { theme, lang, dark, setTheme, setLang } = usePrefs()
+  const next = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system'
+  const label = { system: 'Theme: automatic', light: 'Theme: light', dark: 'Theme: dark' }[theme]
+  return (
+    <div className="flex items-center">
+      <button
+        onClick={() => setLang(lang === 'el' ? 'en' : 'el')}
+        className="rounded-md px-2 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100"
+        aria-label={lang === 'el' ? 'Switch to English' : 'Αλλαγή σε Ελληνικά'}
+        title={lang === 'el' ? 'English' : 'Ελληνικά'}
+      >
+        {lang === 'el' ? 'EN' : 'ΕΛ'}
+      </button>
+      <button onClick={() => setTheme(next)} className="rounded-md p-2 text-gray-600 hover:bg-gray-100" aria-label={label} title={label}>
+        {theme === 'system' ? <SunMoon className="h-5 w-5" /> : dark ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+      </button>
+    </div>
+  )
+}
+
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const snap = useSnap()
   const connected = useStore((s) => s.connected)
   const { critical, warning } = snap.alert_counts
   return (
-    <header className="sticky top-0 z-[900] flex h-14 items-center gap-2 border-b border-gray-200 bg-white px-2 sm:px-4">
+    <header className="sticky top-0 z-[900] flex h-14 items-center gap-2 border-b border-gray-200 bg-surface px-2 sm:px-4">
       <button className="rounded-md p-2 text-gray-600 hover:bg-gray-100 lg:hidden" onClick={onMenu} aria-label="Open menu">
         <Menu className="h-5 w-5" />
       </button>
@@ -209,17 +235,18 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       </div>
       <Link to="/alerts" className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title="Active alerts">
         {critical > 0 && (
-          <span className="num flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+          <span className="num flex items-center gap-1 rounded bg-danger px-1.5 py-0.5 text-xs font-semibold text-white">
             <SeverityIcon severity="critical" className="h-3.5 w-3.5 text-white" /> {critical}
           </span>
         )}
         {warning > 0 && (
-          <span className="num flex items-center gap-1 rounded bg-orange-500 px-1.5 py-0.5 text-xs font-semibold text-white">
+          <span className="num flex items-center gap-1 rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-white">
             <SeverityIcon severity="warning" className="h-3.5 w-3.5 text-white" /> {warning}
           </span>
         )}
         {critical + warning === 0 && <span className="text-xs text-brand-700">No active alerts</span>}
       </Link>
+      <DisplayToggles />
       <Notifications />
       <UserMenu />
     </header>
@@ -231,7 +258,7 @@ const MOBILE_TABS = ['/', '/alerts', '/zones', '/map']
 function MobileTabs({ onMore }: { onMore: () => void }) {
   const snap = useSnap()
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-[900] grid grid-cols-5 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Quick">
+    <nav className="fixed inset-x-0 bottom-0 z-[900] grid grid-cols-5 border-t border-gray-200 bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Quick">
       {MOBILE_TABS.map((to) => {
         const n = NAV.find((x) => x.to === to)!
         return (
@@ -239,7 +266,7 @@ function MobileTabs({ onMore }: { onMore: () => void }) {
             {n.icon}
             {n.label.replace('Irrigation ', '')}
             {to === '/alerts' && snap.alert_counts.critical + snap.alert_counts.warning > 0 && (
-              <span className={clsx('num absolute top-1 left-1/2 ml-2 rounded-full px-1 text-[10px] text-white', snap.alert_counts.critical ? 'bg-red-600' : 'bg-orange-500')}>
+              <span className={clsx('num absolute top-1 left-1/2 ml-2 rounded-full px-1 text-[10px] text-white', snap.alert_counts.critical ? 'bg-danger' : 'bg-warn')}>
                 {snap.alert_counts.critical + snap.alert_counts.warning}
               </span>
             )}
@@ -261,7 +288,7 @@ export function Layout() {
   useEffect(() => setDrawer(false), [loc.pathname])
   return (
     <div className="min-h-screen bg-gray-50">
-      <aside className="fixed inset-y-0 left-0 z-[950] hidden w-60 flex-col border-r border-gray-200 bg-white lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-[950] hidden w-60 flex-col border-r border-gray-200 bg-surface lg:flex">
         <Brand />
         <div className="flex-1 overflow-y-auto">
           <SideNav />
@@ -269,8 +296,8 @@ export function Layout() {
         <SimFooter />
       </aside>
       {drawer && (
-        <div className="fixed inset-0 z-[1000] bg-gray-900/40 lg:hidden" onClick={() => setDrawer(false)}>
-          <aside className="flex h-full w-72 flex-col bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[1000] bg-black/50 lg:hidden" onClick={() => setDrawer(false)}>
+          <aside className="flex h-full w-72 flex-col bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pr-2">
               <Brand />
               <button onClick={() => setDrawer(false)} className="rounded p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Close menu">
@@ -304,7 +331,7 @@ export function Layout() {
 function Brand() {
   return (
     <Link to="/" className="flex h-14 items-center gap-2 px-4">
-      <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-700 text-white">
+      <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-white">
         <Sprout className="h-5 w-5" />
       </span>
       <span className="leading-tight">

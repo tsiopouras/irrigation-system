@@ -462,7 +462,7 @@ function ActiveFaults({ truth }: { truth: Truth | null }) {
               <tr key={z.id} className="border-t border-gray-100">
                 <td className="py-1">{z.name}</td>
                 <td className="py-1 text-right">{num(truth.zones[z.id]?.moisture, 1)}%</td>
-                <td className={clsx('py-1 text-right', z.metrics.moisture !== null && truth.zones[z.id] && Math.abs(z.metrics.moisture - truth.zones[z.id].moisture) > 5 && 'text-orange-600')}>{num(z.metrics.moisture, 1)}%</td>
+                <td className={clsx('py-1 text-right', z.metrics.moisture !== null && truth.zones[z.id] && Math.abs(z.metrics.moisture - truth.zones[z.id].moisture) > 5 && 'text-orange-700')}>{num(z.metrics.moisture, 1)}%</td>
               </tr>
             ))}
           </tbody>

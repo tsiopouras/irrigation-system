@@ -106,7 +106,7 @@ export default function Monitoring() {
         actions={
           <div className="flex flex-wrap gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-400" />
+              <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-gray-500" />
               <Input className="w-40 pl-7" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <Select className="w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Sensor type">
@@ -159,7 +159,7 @@ export default function Monitoring() {
                   <tr key={d.id} className="cursor-pointer hover:bg-gray-50" onClick={() => openDevice(d.id)}>
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 shrink-0 text-gray-400" />
+                        <Icon className="h-4 w-4 shrink-0 text-gray-500" />
                         <div>
                           <div className="font-medium text-gray-900">{d.id}</div>
                           <div className="text-xs text-gray-500">{TYPE_LABEL[d.type]}</div>
@@ -170,7 +170,7 @@ export default function Monitoring() {
                       <div>{z?.name ?? '—'}</div>
                       <div className="max-w-56 truncate text-xs text-gray-500">{d.install_location}</div>
                     </td>
-                    <td className={clsx('num px-3 py-2 text-right font-medium', d.runtime.status === 'critical' ? 'text-red-600' : d.runtime.status === 'warning' ? 'text-orange-600' : d.runtime.connection === 'offline' ? 'text-gray-400' : 'text-gray-900')}>
+                    <td className={clsx('num px-3 py-2 text-right font-medium', d.runtime.status === 'critical' ? 'text-red-600' : d.runtime.status === 'warning' ? 'text-orange-700' : d.runtime.connection === 'offline' ? 'text-gray-500' : 'text-gray-900')}>
                       {deviceReading(d)}
                     </td>
                     <td className="num px-3 py-2 text-xs text-gray-500">{d.normal_min !== null && d.normal_max !== null ? `${d.normal_min}–${d.normal_max} ${d.unit ?? ''}` : '—'}</td>
@@ -179,7 +179,7 @@ export default function Monitoring() {
                       {d.runtime.status !== 'ok' && <div className="mt-0.5 max-w-52 truncate text-xs text-gray-500" title={d.runtime.status_text}>{d.runtime.status_text}</div>}
                     </td>
                     <td className="num px-3 py-2 text-xs text-gray-600">{ago(d.runtime.last_seen, snap.sim.now)}</td>
-                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-400">mains</span>}</td>
+                    <td className="px-3 py-2 text-xs">{d.battery_powered ? <BatteryText value={d.runtime.battery} /> : <span className="text-gray-500">mains</span>}</td>
                     <td className="px-3 py-2 text-right">
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-water-700">
                         <LineChart className="h-3.5 w-3.5" /> History
