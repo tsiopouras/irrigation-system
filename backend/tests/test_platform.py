@@ -378,8 +378,9 @@ def test_closing_valves_does_not_raise_unexpected_flow(normal_api: Api):
 
 
 def test_intermittent_link_raises_one_alert_not_repeated_disconnects(normal_api: Api):
-    normal_api.post("/api/admin/faults", {"fault": "intermittent", "device_id": "SM-05"})
     start = normal_api.s.now
+    normal_api.post("/api/admin/faults", {"fault": "intermittent", "device_id": "SM-05"})
+    assert "intermittent_comm" in normal_api.rules()  # shows straight away, not after 20 minutes
     normal_api.advance(12 * 60)
     raised = [a for a in normal_api.get("/api/alerts?limit=500")
               if "SM-05" in a["device_ids"] and a["created_at"] >= start]

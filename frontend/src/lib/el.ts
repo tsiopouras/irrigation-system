@@ -1779,6 +1779,17 @@ const TR: Record<string, string> = {
   'Sign in required': 'Απαιτείται σύνδεση',
   'Switch user to work with that role.': 'Αλλάξτε χρήστη για να εργαστείτε με αυτόν τον ρόλο.',
   'The clock runs at real time (1×) while the farm has real devices.': 'Το ρολόι τρέχει σε πραγματικό χρόνο (1×) όσο το αγρόκτημα έχει πραγματικές συσκευές.',
+  'No simulated pump or gateway on this farm. Add one on the map to test it.': 'Δεν υπάρχει προσομοιωμένη αντλία ή πύλη σε αυτό το αγρόκτημα. Προσθέστε μία στον χάρτη για να τη δοκιμάσετε.',
+  'Mains': 'Δίκτυο',
+  'tank': 'δεξαμενή',
+  'Test condition created: {0}.': 'Δημιουργήθηκε δοκιμαστική κατάσταση: {0}.',
+  'Irrigation completed (informational, after 1 min)': 'Ολοκλήρωση ποτίσματος (ενημερωτικό, μετά από 1 λεπτό)',
+  'Simulated for the reconnection test.': 'Προσομοίωση για τη δοκιμή επανασύνδεσης.',
+  'Gateway offline ({0})': 'Πύλη εκτός σύνδεσης ({0})',
+  'Frozen reading': 'Παγωμένη μέτρηση',
+  'Intermittent communication': 'Διακοπτόμενη επικοινωνία',
+  '{0}. Open the valve to see the effect.': '{0}. Ανοίξτε τη βάνα για να δείτε το αποτέλεσμα.',
+  '{0}. Start irrigating the zone to see the effect.': '{0}. Ξεκινήστε το πότισμα της ζώνης για να δείτε το αποτέλεσμα.',
 }
 
 export const EL: Record<string, string> = TR

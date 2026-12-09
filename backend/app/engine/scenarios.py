@@ -310,7 +310,7 @@ def apply_scenario(s: "FarmService", scenario_id: str, user: str) -> str:
     s.log_event("scenario_loaded", f"Scenario loaded: {sc['title']}", desc,
                 severity="info", data={"scenario": scenario_id, "by": user})
     s.audit(user, "admin.scenario", scenario_id, True, sc["title"])
-    s.after_command()
+    s.apply_now()
     return f"{sc['title']} loaded."
 
 
@@ -333,6 +333,9 @@ def _blockage_test(s: "FarmService") -> None:
     zid = _zone_with(s, "valve", "Z-OR")
     s.provider.inject_fault(zid, "pipe_blockage")
     _start(s, zid, 30)
+    for v in s.valves():  # the run has been going for a few minutes without water arriving
+        if v.zone_id == zid and s.dev_rt[v.id].get("open_since"):
+            s.dev_rt[v.id]["open_since"] -= 240
 
 
 def _pump_test(s: "FarmService", prefer: str, code: str, prefer_zone: str, minutes: float) -> None:
@@ -342,6 +345,17 @@ def _pump_test(s: "FarmService", prefer: str, code: str, prefer_zone: str, minut
     if not zid:
         raise ValueError("This test needs a simulated valve in a zone on the pump's line.")
     _start(s, zid, minutes)
+
+
+def _reconnect_test(s: "FarmService") -> None:
+    """A sensor that lost contact comes back (one is taken offline first if none is)."""
+    offline = [d for d, rt in s.dev_rt.items() if rt["connection"] == "offline" and s.is_simulated(d)]
+    if not offline:
+        did = _one(s, "soil_moisture_sensor", "SM-03")
+        s.dev_rt[did]["connection"] = "offline"
+        s.log_event("device_offline", f"Lost contact: {s.devices[did].name}", "Simulated for the reconnection test.",
+                    severity="warning", zone_id=s.devices[did].zone_id, device_id=did)
+    s.reconnect_all()
 
 
 def _consumption_test(s: "FarmService") -> None:
@@ -396,11 +410,11 @@ ALERT_TESTS: dict[str, dict[str, Any]] = {
     "incorrect_reading": {"title": "Incorrect / abnormal reading", "severity": "warning",
                           "fn": _t(lambda s: s.provider.inject_fault(_one(s, "soil_moisture_sensor", "SM-06"),
                                                                      "incorrect", {"offset": 28.0}))},
-    "frozen_reading": {"title": "Frozen reading (appears after ~30 simulated minutes)", "severity": "warning",
+    "frozen_reading": {"title": "Frozen reading", "severity": "warning",
                        "fn": _t(lambda s: s.provider.inject_fault(
                            (_sim(s, "humidity_sensor", ("HS-03",), required=False)
                             or [_one(s, "soil_moisture_sensor")])[0], "frozen"))},
-    "intermittent": {"title": "Intermittent communication (appears after ~20 simulated minutes)",
+    "intermittent": {"title": "Intermittent communication",
                      "severity": "warning",
                      "fn": _t(lambda s: s.provider.inject_fault(_one(s, "soil_moisture_sensor", "SM-09"),
                                                                 "intermittent", {"drop": 0.6}))},
@@ -419,7 +433,7 @@ ALERT_TESTS: dict[str, dict[str, Any]] = {
              "fn": _t(lambda s: s.provider.inject_fault(None, "leak", {"lpm": 120.0}))},
     "pump_failure": {"title": "Main pump not responding", "severity": "critical",
                      "fn": _t(lambda s: _pump_test(s, "P-01", "pump_failure", "Z-VY", 30))},
-    "pump_overheat": {"title": "Pump overheating (builds up over ~20 simulated minutes)", "severity": "critical",
+    "pump_overheat": {"title": "Pump overheating", "severity": "critical",
                       "fn": _t(lambda s: _pump_test(s, "P-02", "overheating", "Z-GHA", 60))},
     "pressure_low": {"title": "Pressure outside range (low)", "severity": "warning",
                      "fn": _t(lambda s: (_one(s, "pressure_sensor"), s.provider.inject_fault(None, "low_pressure")))},
@@ -435,10 +449,10 @@ ALERT_TESTS: dict[str, dict[str, Any]] = {
                         "fn": _t(_maintenance_test)},
     "rain_detected": {"title": "Rainfall detected (informational)", "severity": "info",
                       "fn": _t(lambda s: s.weather.apply_preset("light_rain", s.now))},
-    "irrigation_completed": {"title": "Irrigation completed (informational, after 3 min)", "severity": "info",
-                             "fn": _t(lambda s: _irrigate_test(s, "Z-GHB", 3))},
+    "irrigation_completed": {"title": "Irrigation completed (informational, after 1 min)", "severity": "info",
+                             "fn": _t(lambda s: _irrigate_test(s, "Z-GHB", 1))},
     "sensor_reconnected": {"title": "Sensor reconnected (informational)", "severity": "info",
-                           "fn": _t(lambda s: s.reconnect_all())},
+                           "fn": _t(_reconnect_test)},
 }
 
 
@@ -451,5 +465,5 @@ def trigger_alert_test(s: "FarmService", test_id: str, user: str) -> str:
                 "Simulated condition created from the administrator testing dashboard.",
                 severity="info", data={"test": test_id, "by": user})
     s.audit(user, "admin.alert_test", test_id, True, t["title"])
-    s.after_command()
-    return f"Test condition created: {t['title']}. The alert appears once the monitoring engine detects it."
+    s.apply_now()
+    return f"Test condition created: {t['title']}."

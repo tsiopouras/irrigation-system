@@ -1012,6 +1012,8 @@ def register_routes(app: FastAPI) -> None:
         elif body.action == "advance":
             if not body.minutes:
                 raise HTTPException(400, "minutes is required")
+            if any(d.source == "external" for d in s.devices.values()):
+                raise HTTPException(400, "The clock runs at real time (1×) while the farm has real devices.")
             s.advance(body.minutes * 60)
             s.save_state()
             msg = f"Simulation advanced by {body.minutes:g} minutes"
@@ -1032,7 +1034,11 @@ def register_routes(app: FastAPI) -> None:
                     zone_id=body.zone_id or (s.devices[body.device_id].zone_id if body.device_id in s.devices else None),
                     device_id=body.device_id, data={"fault": body.fault, "by": user.name})
         s.audit(user.name, "admin.fault", body.device_id or body.zone_id or "system", True, msg)
-        s.after_command()
+        s.apply_now([body.device_id] if body.device_id else None)
+        if body.fault in ("stuck_closed", "no_response", "high_flow") and s.dev_rt[body.device_id].get("desired") != "open":
+            msg += ". Open the valve to see the effect."
+        elif body.fault == "pipe_blockage" and not s.zone_rt.get(body.zone_id or "", {}).get("run"):
+            msg += ". Start irrigating the zone to see the effect."
         return {"ok": True, "message": msg}
 
     @app.post("/api/admin/faults/clear")
@@ -1044,7 +1050,7 @@ def register_routes(app: FastAPI) -> None:
             s.dev_rt[body.device_id]["skip_jump"] = True
         s.log_event("fault_cleared", "Simulated fault cleared", f"{body.fault} on {body.device_id or body.zone_id or 'system'}",
                     device_id=body.device_id, data={"by": user.name})
-        s.after_command()
+        s.apply_now([])
         return {"ok": True, "message": "Fault cleared. Alerts resolve once readings return to normal."}
 
     @app.post("/api/admin/faults/reset")
@@ -1056,7 +1062,7 @@ def register_routes(app: FastAPI) -> None:
             s.dev_rt[did]["skip_jump"] = True
         s.log_event("fault_cleared", "All simulated faults cleared", f"By {user.name}")
         s.audit(user.name, "admin.faults.reset", "all", True, "")
-        s.after_command()
+        s.apply_now([])
         return {"ok": True, "message": "All simulated faults cleared. Alerts resolve as readings return to normal."}
 
     @app.post("/api/admin/sensors/{device_id}")
@@ -1067,6 +1073,8 @@ def register_routes(app: FastAPI) -> None:
         msgs = []
         if body.value is not None or body.clear_value:
             msgs.append(s.admin_set_sensor(device_id, None if body.clear_value else body.value, body.hold, user.name))
+        if s.devices[device_id].source != "simulated":
+            raise HTTPException(400, "This is a real device: its readings come from the device itself")
         if body.battery is not None:
             s.provider.set_battery(device_id, body.battery)
             msgs.append(f"Battery set to {body.battery:.0f}%")
@@ -1080,7 +1088,7 @@ def register_routes(app: FastAPI) -> None:
         s.log_event("admin_change", f"Simulated device changed: {s.devices[device_id].name}", text,
                     device_id=device_id, zone_id=s.devices[device_id].zone_id, data={"by": user.name})
         s.audit(user.name, "admin.device", device_id, True, text)
-        s.after_command()
+        s.apply_now([device_id])
         return {"ok": True, "message": text}
 
     @app.post("/api/admin/weather")
@@ -1100,19 +1108,20 @@ def register_routes(app: FastAPI) -> None:
         if not msgs:
             raise HTTPException(400, "Nothing to change")
         text = "; ".join(msgs)
-        s.weather.update(s.now, 0)
-        s.log_event("weather_changed", "Simulated weather changed", text, device_id="WS-01", data={"by": user.name})
+        for ev in s.weather.update(s.now, 0) or []:
+            s._weather_event(ev)  # e.g. rain starting must still raise "rainfall detected"
+        s.log_event("weather_changed", "Simulated weather changed", text, device_id=s.weather_station_id(),
+                    data={"by": user.name})
         s.audit(user.name, "admin.weather", "weather", True, text)
-        s.after_command()
+        s.apply_now([])
         return {"ok": True, "message": text}
 
     @app.post("/api/admin/tank")
     async def admin_tank(request: Request, body: TankBody, user: User = Depends(require("admin"))):
         s = svc(request)
         s.provider.set_tank_level(body.level)
-        s.provider.dev_state["T-01"]["last_report"] = 0.0
-        s.log_event("admin_change", "Simulated tank level changed", f"Set to {body.level:.0f}%", device_id="T-01")
-        s.after_command()
+        s.log_event("admin_change", "Simulated tank level changed", f"Set to {body.level:.0f}%", device_id=s.tank_id())
+        s.apply_now([])
         return {"ok": True, "message": f"Tank level set to {body.level:.0f}%"}
 
     @app.post("/api/admin/scenarios/{scenario_id}")

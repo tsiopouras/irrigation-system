@@ -22,7 +22,7 @@ interface Catalog {
 interface Truth {
   zones: Record<string, { moisture: number; soil_temp: number; blockage: boolean }>
   pressure: Record<string, number>
-  tank_pct: number
+  tank_pct: number | null
   refilling: boolean
   system_faults: Record<string, Record<string, unknown>>
   device_faults: Record<string, Record<string, Record<string, unknown>>>
@@ -189,7 +189,7 @@ function AlertTests({ list }: { list: Catalog['alert_tests'] }) {
 
 function SensorTesting() {
   const snap = useSnap()
-  const sensors = snap.devices.filter((d) => ['soil_moisture_sensor', 'temperature_sensor', 'humidity_sensor', 'flow_meter', 'pressure_sensor'].includes(d.type))
+  const sensors = snap.devices.filter((d) => d.source !== 'external' && ['soil_moisture_sensor', 'temperature_sensor', 'humidity_sensor', 'flow_meter', 'pressure_sensor'].includes(d.type))
   const [id, setId] = useState(sensors[0]?.id ?? '')
   const [value, setValue] = useState('')
   const [hold, setHold] = useState(false)
@@ -263,7 +263,7 @@ function SensorTesting() {
 
 function ValveTesting() {
   const snap = useSnap()
-  const valves = snap.devices.filter((d) => d.type === 'valve')
+  const valves = snap.devices.filter((d) => d.type === 'valve' && d.source !== 'external')
   const [id, setId] = useState(valves[0]?.id ?? '')
   const v = snap.devices.find((x) => x.id === id) as Device | undefined
   if (!v) return null
@@ -299,6 +299,10 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
   const snap = useSnap()
   const [zone, setZone] = useState(snap.zones[0]?.id ?? '')
   const [tank, setTank] = useState(60)
+  const sim = snap.devices.filter((d) => d.source !== 'external')
+  const pumps = sim.filter((d) => d.type === 'pump').map((d) => d.id)
+  const gateways = sim.filter((d) => d.type === 'gateway').map((d) => d.id)
+  const hasTank = sim.some((d) => d.type === 'tank')
   return (
     <Section title="Water system testing" subtitle="Pumps, pressure, pipes and the storage tank">
       <div className="space-y-3">
@@ -317,15 +321,18 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
         </Field>
         <Field group label="Pumps">
           <div className="flex flex-wrap gap-1.5">
-            {['P-01', 'P-02'].map((p) => (
+            {pumps.map((p) => (
               <span key={p} className="inline-flex gap-1.5">
                 <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'pump_failure', device_id: p }, `${p} failure`)}>{_t('{a} failure', { a: _v(p) })}</Button>
                 <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'overheating', device_id: p }, `${p} overheating`)}>{_t('{a} overheat', { a: _v(p) })}</Button>
               </span>
             ))}
-            <Button size="sm" onClick={() => post('/api/admin/faults', { fault: 'offline', device_id: 'GW-01' }, 'Gateway offline')}>
-              {_t('Gateway offline')}
-            </Button>
+            {gateways.map((g) => (
+              <Button key={g} size="sm" onClick={() => post('/api/admin/faults', { fault: 'offline', device_id: g }, 'Gateway offline')}>
+                {_t(gateways.length > 1 ? `Gateway offline (${g})` : 'Gateway offline')}
+              </Button>
+            ))}
+            {!pumps.length && !gateways.length && <p className="text-xs text-gray-500">{_t('No simulated pump or gateway on this farm. Add one on the map to test it.')}</p>}
           </div>
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -341,7 +348,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
               <Button onClick={() => post('/api/admin/faults', { fault: 'pipe_blockage', zone_id: zone }, 'Blockage simulated')}>{_t('Block')}</Button>
             </div>
           </Field>
-          <Field group label={`Tank level (now ${num(truth?.tank_pct ?? snap.overview.tank_level, 0)}%)`}>
+          {hasTank && <Field group label={`Tank level (now ${num(truth?.tank_pct ?? snap.overview.tank_level, 0)}%)`}>
             <div className="flex items-center gap-2">
               <input type="range" min={0} max={100} value={tank} onChange={(e) => setTank(Number(e.target.value))} className="flex-1 accent-brand-700" aria-label={_t('Tank level')} />
               <span className="num w-10 text-sm">{tank}%</span>
@@ -349,7 +356,7 @@ function WaterTesting({ truth }: { truth: Truth | null }) {
                 {_t('Set')}
               </Button>
             </div>
-          </Field>
+          </Field>}
         </div>
       </div>
     </Section>
@@ -465,7 +472,10 @@ function ActiveFaults({ truth }: { truth: Truth | null }) {
             ))}
           </tbody>
         </table>
-        <div className="mt-2 text-gray-500">{_t('Pressure P-01 {a} bar, P-02 {b} bar · tank {c}% {d}', { a: _v(num(truth.pressure['P-01'], 2)), b: _v(num(truth.pressure['P-02'], 2)), c: _v(num(truth.tank_pct, 0)), d: _v(truth.refilling && '(refilling)') })}</div>
+        <div className="mt-2 text-gray-500">
+          {Object.entries(truth.pressure).map(([c, p]) => `${c === 'MAINS' ? _t('Mains') : c} ${num(p, 2)} bar`).join(' · ')}
+          {truth.tank_pct !== null && ` · ${_t('tank')} ${num(truth.tank_pct, 0)}%${truth.refilling ? ` ${_t('(refilling)')}` : ''}`}
+        </div>
       </details>
     </Section>
   )

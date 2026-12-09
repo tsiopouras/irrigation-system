@@ -277,3 +277,45 @@ def test_real_devices_keep_the_clock_at_real_time(farm: Api):
     farm.post("/api/devices", {"type": "soil_moisture_sensor", "source": "external", **pt(100, 120)})
     r = farm.c.post("/api/admin/sim", json={"action": "speed", "speed": 60})
     assert r.status_code == 400 and "real time" in r.json()["detail"]
+
+
+def test_every_alert_test_shows_its_alert_at_once_on_a_user_farm(tmp_path):
+    """On a real-time (1x) farm nobody can wait 30 minutes: each test alert must show straight away."""
+    from app.engine.scenarios import ALERT_TESTS
+
+    expect = {
+        "soil_dry": "soil_moisture_low", "soil_critical": "soil_moisture_low", "soil_wet": "soil_moisture_high",
+        "sensor_disconnected": "device_offline", "multi_disconnected": "multiple_offline", "low_battery": "low_battery",
+        "sensor_malfunction": "sensor_malfunction", "incorrect_reading": "abnormal_reading",
+        "frozen_reading": "frozen_reading", "intermittent": "intermittent_comm", "valve_stuck_open": "valve_stuck_open",
+        "valve_stuck_closed": "valve_stuck_closed", "valve_no_response": "valve_no_response",
+        "unexpected_flow": "unexpected_flow", "no_flow": "no_flow", "leak": "suspected_leak",
+        "pump_failure": "pump_not_responding", "pump_overheat": "pump_overheat", "pressure_low": "pressure_low",
+        "pressure_high": "pressure_high", "tank_low": "tank_low", "high_consumption": "high_flow",
+        "gateway_offline": "gateway_offline", "maintenance_due": "maintenance_due", "rain_detected": "rain_detected",
+        "irrigation_completed": "irrigation_completed", "sensor_reconnected": "device_reconnected",
+    }
+    assert set(expect) == set(ALERT_TESTS)
+    body = dict(SETUP, devices=[d for d in SETUP["devices"] if d.get("source") != "external"])
+    with make_client(str(tmp_path / "now.db"), backfill_days=0) as client:
+        a = Api(client)
+        setup_farm(a, body)
+        for tid, rule in expect.items():
+            a.post("/api/admin/sim", {"action": "reset"})
+            a.advance(3)
+            a.post(f"/api/admin/alert-tests/{tid}")
+            if tid == "irrigation_completed":
+                a.advance(1.5)  # a one-minute run
+            assert rule in a.rules(), (tid, a.rules())
+            if tid != "irrigation_completed":
+                assert "suspected_leak" not in a.rules() or tid == "leak", tid
+
+
+def test_short_irrigation_at_real_time_raises_no_false_leak(farm: Api):
+    """At 1x the outlet meter reports once a minute: its last reading must not count as a leak after valves close."""
+    farm.post("/api/admin/sim", {"action": "reset"})
+    farm.advance(3)
+    farm.post("/api/control/zones/Z-01/start", {"duration_min": 1, "confirm": True})
+    for _ in range(240):  # 4 minutes in one-second steps, like the live clock at 1x
+        farm.s.step(1)
+    assert "suspected_leak" not in farm.rules()

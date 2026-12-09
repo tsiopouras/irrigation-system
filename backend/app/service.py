@@ -575,10 +575,18 @@ class FarmService:
             if rt["connection"] == "offline" or rt["value"] is None or not rt.get("valid", True):
                 est.update({"persist": 0, "diff": 0.0})
                 continue
+            line = [v for v in self.valves() if self.circuit_of(v) == circuit]
+            changed = max([max(self.dev_rt[v.id].get("closed_at") or 0, self.dev_rt[v.id].get("last_activation") or 0)
+                           for v in line] or [0])
+            if (rt["last_seen"] or 0) <= changed:
+                # the meter has not reported since a valve on its line opened or closed: its value is stale
+                est.update({"persist": 0, "diff": 0.0})
+                continue
+            if est.get("meter_ts") == rt["last_seen"]:
+                continue  # judge each meter message once, whatever the clock speed
+            est["meter_ts"] = rt["last_seen"]
             valves_sum = 0.0
-            for v in self.valves():
-                if self.circuit_of(v) != circuit:
-                    continue
+            for v in line:
                 vrt = self.dev_rt[v.id]
                 if vrt["connection"] == "offline":
                     valves_sum += self.expected_valve_flow(v) if vrt.get("desired") == "open" else 0.0
@@ -1214,6 +1222,44 @@ class FarmService:
                        data={"by": user})
         self.audit(user, "admin.set_value", device_id, True, msg)
         return msg
+
+    def apply_now(self, device_ids: Optional[list[str]] = None) -> None:
+        """Make a simulated change show up immediately, whatever the clock speed.
+
+        Simulated devices report straight away instead of at their next interval, and faults that
+        are only recognisable after a while (a silent device, a frozen value, an unreliable link,
+        an overheating pump, a leak in the water balance) are treated as having already lasted long
+        enough. Real devices are never touched: their state only comes from their own messages.
+        """
+        ids = [d for d in (device_ids if device_ids is not None else list(self.provider.dev_state))
+               if d in self.provider.dev_state]
+        for did in ids:  # physical state that normally builds up over time
+            st = self.provider.dev_state[did]
+            if self.devices[did].type == "pump" and "overheating" in st["faults"]:
+                st["temperature"] = max(st["temperature"], 99.0)
+                st["tripped"] = True
+        for st in self.provider.dev_state.values():
+            st["last_report"] = 0.0
+        self.step(1)
+        for did in ids:
+            st = self.provider.dev_state[did]
+            rt = self.dev_rt[did]
+            d = self.devices[did]
+            faults = set(st["faults"])
+            if faults & {"disconnected", "comm_loss", "offline"} and rt.get("last_seen"):
+                limit = max(self.settings.offline_after_min * 60, 2.5 * self._interval(d), self.last_dt)
+                rt["last_seen"] = min(rt["last_seen"], self.now - limit - 61)
+            if "frozen" in faults and rt.get("value") is not None:
+                rt["same_count"] = max(rt.get("same_count", 0), 30)
+            if "intermittent" in faults:
+                rt["connection"] = "intermittent"
+                rt["missed_pct"] = max(rt.get("missed_pct", 0.0), 60.0)
+        # two more fresh reports: connection checks and the water balance need consecutive samples
+        for _ in range(2):
+            for st in self.provider.dev_state.values():
+                st["last_report"] = 0.0
+            self.step(1)
+        self.after_command()
 
     def maintenance(self, device_id: str) -> list[dict[str, Any]]:
         rows = self.db.query("SELECT data FROM maintenance WHERE device_id = ? ORDER BY ts DESC", (device_id,))
