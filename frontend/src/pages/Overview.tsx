@@ -69,7 +69,7 @@ function HealthBanner() {
           <span className={clsx('text-base font-semibold', toneOf(h).text)}>{_t(h === 'ok' ? 'System healthy' : `System ${h === 'critical' ? 'critical' : h === 'warning' ? 'warning' : h === 'offline' ? 'offline' : 'no data'}`)}</span>
         </div>
         <p className="mt-1 text-sm text-gray-700">{_tx(o.health_text)}</p>
-        <p className="mt-1 text-xs text-gray-500">{_t('Last data received {a} · all values simulated', { a: _v(ago(o.last_update, snap.sim.now)) })}</p>
+        <p className="mt-1 text-xs text-gray-600">{_t('Last data received {a} · all values simulated', { a: _v(ago(o.last_update, snap.sim.now)) })}</p>
       </div>
       <div className="num flex flex-wrap gap-2 text-sm">
         {(['ok', 'warning', 'critical', 'offline'] as Health[]).map((k) => (

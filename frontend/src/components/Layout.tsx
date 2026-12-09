@@ -26,6 +26,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ago, fmtClock } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
+import { PREVIEW } from '../lib/preview'
 import { useCurrentUser, useSnap, useStore } from '../lib/store'
 import { DeviceDrawer } from './DeviceDrawer'
 import { ConfirmHost, SeverityIcon, ToastHost } from './ui'
@@ -227,6 +228,11 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
           {fmtClock(snap.sim.now)} · {_tx(snap.sim.running ? `${snap.sim.speed}× speed` : 'paused')}
         </div>
       </div>
+      {PREVIEW ? (
+        <span className="hidden rounded-full bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 sm:inline" title={_t('Read-only preview with captured data')}>
+          {_t('Preview')}
+        </span>
+      ) : (
       <div
         className={clsx('hidden items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium sm:flex', connected ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700')}
         title={_tx(connected ? 'Live connection to the farm server is working' : 'Connection lost. Reconnecting…')}
@@ -234,6 +240,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         {_tx(connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />)}
         {_tx(connected ? 'Live' : 'Reconnecting')}
       </div>
+      )}
       <Link to="/alerts" className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-gray-100" title={_t('Active alerts')}>
         {_tx(critical > 0 && (
           <span className="num flex items-center gap-1 rounded bg-danger px-1.5 py-0.5 text-xs font-semibold text-white">
@@ -317,6 +324,7 @@ export function Layout() {
         {_tx(!connected && everConnected && (
           <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{_t('Connection to the farm server was lost. Values shown may be out of date. Reconnecting automatically…')}</div>
         ))}
+        {PREVIEW && <PreviewBanner />}
         <main className="mx-auto max-w-[1600px] px-3 pt-4 pb-24 sm:px-5 lg:pb-8">
           <Outlet />
         </main>
@@ -325,6 +333,15 @@ export function Layout() {
       <DeviceDrawer />
       <ConfirmHost />
       <ToastHost />
+    </div>
+  )
+}
+
+function PreviewBanner() {
+  const snap = useSnap()
+  return (
+    <div className="border-b border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-700">
+      {_t('Read-only preview: data captured from the running demo on {d}. Browsing, charts, map, language and theme work here; valve controls, fault tests and new reports need the running app (see the README).', { d: fmtClock(snap.sim.now) })}
     </div>
   )
 }

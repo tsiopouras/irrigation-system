@@ -50,6 +50,25 @@ cd backend
 
 The 64 tests drive the simulation clock directly. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
 
+## Language, theme and phones
+
+- **Greek and English.** The interface starts in Greek; the **EN / ΕΛ** button in the top bar switches language. Texts written by the server (alerts, events, recommendations, report summaries) are translated too.
+- **Light and dark themes.** The sun/moon button cycles through automatic (follows the device), light and dark. Text meets WCAG AA contrast in both themes (checked with axe-core on every page).
+- **Phones.** Below 1024 px the sidebar becomes a menu and a bottom bar gives quick access to the overview, alerts, zones and map. Device tables become cards, and no page scrolls sideways at 360 px.
+
+Both choices are saved in the browser.
+
+## Read-only preview build
+
+`npm run build:preview` builds a static copy of the interface into `frontend/dist-preview/`. It needs no server: it reads data captured from a running demo. Browsing, charts, the map, language and theme work; valve controls, fault tests and new reports show a "preview only" message instead.
+
+```bash
+cd frontend && npm run build:preview
+python3 ../scripts/capture_preview.py dist-preview/preview-data.json http://127.0.0.1:8000
+```
+
+Use a freshly started server for the capture: the script generates two reports, starts irrigation in South Field and pauses the clock.
+
 ## A five-minute tour
 
 1. **Overview.** Farm health, water use, the zones and what needs attention. The baseline farm has a leaking valve (critical), a dry North Field, a waterlogged South Field, a low battery, an offline sensor, an unstable link and a valve that lost communication.
@@ -120,4 +139,5 @@ See [docs/architecture.md](docs/architecture.md) for the hardware integration pa
 - **Notifications.** Only in-app notifications are delivered. Email, push and webhook channels can be configured but have no sending service.
 - **Sign-in.** The demo users have no passwords. The role checks are real, but this is not production authentication.
 - **One farm.** The data model has a farm record, but the interface manages a single farm.
+- **Translation coverage.** Greek covers the interface and the server's messages. Technical names (protocols, model numbers, the audit log's raw entries) stay as they are, and numbers written by the server keep English thousands separators.
 - **Recommendations** are rule-based (soil moisture, thresholds, forecast rain, heat). They never change schedules on their own. There is no plant-disease diagnosis.

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
+import { PREVIEW } from './preview'
 import type { ControlResult, Snapshot } from './types'
 
 export interface Toast {
@@ -44,14 +45,24 @@ export const useStore = create<State>((set, get) => ({
   connected: false,
   everConnected: false,
   lastMessageAt: 0,
-  userId: localStorage.getItem('demo-user') || 'u-admin',
+  userId: (() => {
+    try {
+      return localStorage.getItem('demo-user') || 'u-admin'
+    } catch {
+      return 'u-admin'
+    }
+  })(),
   toasts: [],
   confirmReq: null,
   selectedDevice: null,
   setSnap: (s) => set({ snap: s, lastMessageAt: Date.now() }),
   setConnected: (c) => set((st) => ({ connected: c, everConnected: st.everConnected || c })),
   setUser: (id) => {
-    localStorage.setItem('demo-user', id)
+    try {
+      localStorage.setItem('demo-user', id)
+    } catch {
+      /* storage unavailable: keep for this visit */
+    }
     set({ userId: id })
   },
   toast: (t) => {
@@ -93,7 +104,8 @@ export async function runAction<T>(
     return res
   } catch (e) {
     const msg = e instanceof ApiError ? e.message : String(e)
-    toast({ tone: 'error', title: opts.failure || 'Action failed', message: msg })
+    if (PREVIEW) toast({ tone: 'info', title: 'Preview', message: msg })
+    else toast({ tone: 'error', title: opts.failure || 'Action failed', message: msg })
     return null
   }
 }
@@ -105,6 +117,14 @@ let pingTimer: number | undefined
 
 export function connectLive() {
   const { setSnap, setConnected } = useStore.getState()
+  if (PREVIEW) {
+    // static preview: one captured snapshot, no live socket
+    api.get<Snapshot>('/api/state').then((s) => {
+      setSnap({ ...s, sim: { ...s.sim, running: false } }) // the captured clock does not move
+      setConnected(true)
+    })
+    return
+  }
   // initial state over REST so the page renders even before the socket opens
   api.get<Snapshot>('/api/state').then(setSnap).catch(() => undefined)
   const open = () => {

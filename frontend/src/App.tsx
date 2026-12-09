@@ -1,9 +1,10 @@
 import { Loader2 } from 'lucide-react'
-import { lazy, Suspense, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { t } from './lib/i18n'
 import { usePrefs } from './lib/prefs'
+import { hashFor, pathFor, PREVIEW } from './lib/preview'
 import { useStore } from './lib/store'
 import Overview from './pages/Overview'
 
@@ -28,6 +29,38 @@ function Loading({ children }: { children?: ReactNode }) {
   )
 }
 
+/** Preview build: keep the page in step with a plain #name in the address (the artifact viewer allows only that). */
+function HashSync() {
+  const loc = useLocation()
+  const nav = useNavigate()
+  const current = useRef(loc.pathname)
+  useEffect(() => {
+    current.current = loc.pathname
+    const h = hashFor(loc.pathname)
+    if (location.hash.slice(1) !== h) location.hash = h
+  }, [loc.pathname])
+  useEffect(() => {
+    const onHash = () => {
+      const p = pathFor(location.hash)
+      if (p !== current.current) nav(p)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [nav])
+  return null
+}
+
+function Router({ children }: { children: ReactNode }) {
+  if (PREVIEW)
+    return (
+      <MemoryRouter initialEntries={[pathFor(location.hash)]}>
+        <HashSync />
+        {children}
+      </MemoryRouter>
+    )
+  return <BrowserRouter>{children}</BrowserRouter>
+}
+
 export default function App() {
   const snap = useStore((s) => s.snap)
   const lang = usePrefs((s) => s.lang)
@@ -43,7 +76,7 @@ export default function App() {
       </div>
     )
   return (
-    <BrowserRouter>
+    <Router>
       <Routes key={lang}>
         <Route element={<Layout />}>
           <Route index element={<Overview />} />
@@ -61,6 +94,6 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
-    </BrowserRouter>
+    </Router>
   )
 }

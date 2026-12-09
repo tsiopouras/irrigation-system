@@ -40,3 +40,4 @@ npm-debug.log*
 backend/data/
 *.db-wal
 *.db-shm
+frontend/dist-preview/

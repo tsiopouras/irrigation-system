@@ -626,6 +626,13 @@ const TR: Record<string, string> = {
   'last data {a}': 'τελευταία δεδομένα {a}',
   'at': 'στις',
   'Unresolved': 'Ανοιχτές',
+  'Preview': 'Προεπισκόπηση',
+  'Export': 'Εξαγωγή',
+  'Read-only preview with captured data': 'Προεπισκόπηση μόνο ανάγνωσης με αποθηκευμένα δεδομένα',
+  'Read-only preview: data captured from the running demo on {d}. Browsing, charts, map, language and theme work here; valve controls, fault tests and new reports need the running app (see the README).':
+    'Προεπισκόπηση μόνο ανάγνωσης: δεδομένα από την επίδειξη στις {d}. Εδώ λειτουργούν η περιήγηση, τα γραφήματα, ο χάρτης, η γλώσσα και το θέμα· ο χειρισμός βανών, οι δοκιμές βλαβών και οι νέες αναφορές χρειάζονται την πλήρη εφαρμογή (δείτε το README).',
+  'This is a read-only preview. Controls, faults and reports work in the running app (see the README).': 'Αυτή είναι προεπισκόπηση μόνο ανάγνωσης. Χειρισμοί, βλάβες και αναφορές λειτουργούν στην πλήρη εφαρμογή (δείτε το README).',
+  'Not included in this preview.': 'Δεν περιλαμβάνεται σε αυτή την προεπισκόπηση.',
   ' (showing the most recent 300)': ' (εμφανίζονται οι 300 πιο πρόσφατες)',
   'Acknowledge': 'Ελήφθη',
   'Resolve': 'Επίλυση',

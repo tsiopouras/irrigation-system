@@ -1,4 +1,5 @@
 // Thin REST client. Errors are thrown as ApiError with the backend's plain-language detail.
+import { PREVIEW, PREVIEW_REFUSAL, previewGet } from './preview'
 
 export class ApiError extends Error {
   status: number
@@ -9,10 +10,22 @@ export class ApiError extends Error {
 }
 
 function currentUser(): string {
-  return localStorage.getItem('demo-user') || 'u-admin'
+  try {
+    return localStorage.getItem('demo-user') || 'u-admin'
+  } catch {
+    return 'u-admin'
+  }
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (PREVIEW) {
+    if (method !== 'GET') throw new ApiError(0, PREVIEW_REFUSAL)
+    try {
+      return await previewGet<T>(url)
+    } catch (e) {
+      throw new ApiError(404, e instanceof Error ? e.message : String(e))
+    }
+  }
   let res: Response
   try {
     res = await fetch(url, {
