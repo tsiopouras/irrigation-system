@@ -171,7 +171,7 @@ The simulation clock runs at 60× by default (1 real second = 1 simulated minute
 
 ## Sign-in, accounts and roles
 
-**Accounts (recommended).** **Settings → Users & roles → Create the first administrator** switches the server to accounts: everyone signs in with their own username and password, and each account has a role per farm (or on all farms). Passwords are stored as PBKDF2 hashes; sessions are signed, HttpOnly cookies that last 30 days (`IRRIGATION_SESSION_DAYS`) and end when the password changes. Wrong passwords are slowed down after 8 attempts.
+**Accounts (recommended).** In **Settings → Users & roles**, **Create administrator and switch on accounts** turns accounts on: everyone signs in with their own username and password, and each account has a role per farm (or on all farms). Passwords are stored as PBKDF2 hashes; sessions are signed, HttpOnly cookies that last 30 days (`IRRIGATION_SESSION_DAYS`) and end when the password changes. Wrong passwords are slowed down after 8 attempts.
 
 **Shared password.** Before the first account exists, `IRRIGATION_PASSWORD` protects the server with one password, and the demo users in the user menu act as roles. Without accounts and without that variable, the server is open to anyone who can reach it.
 
@@ -186,7 +186,7 @@ Devices never use passwords; they use the farm's device key.
 
 ## Several farms
 
-The farm name in the top bar opens the farm switcher. **Add farm** creates an empty farm (set it up on the map) or another demo farm. Each farm has its own database file (`data/farms/`), device key, settings and history; an account sees only the farms it has access to.
+The farm name in the top bar opens the farm switcher. **Add a farm** creates an empty farm (set it up on the map) or another demo farm. Each farm has its own database file (`data/farms/`), device key, settings and history; an account sees only the farms it has access to.
 
 ## Data and persistence
 
