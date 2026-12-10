@@ -1,12 +1,13 @@
 import clsx from 'clsx'
 import L from 'leaflet'
-import { Check, Cpu, Layers, Move, PenLine, Plus, Sparkles, Trash2, Undo2, X } from 'lucide-react'
+import { Check, Cpu, Download, Layers, Move, PenLine, Plus, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, Marker, Polygon, Polyline, Rectangle, Tooltip, useMap, useMapEvents, ZoomControl } from 'react-leaflet'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDetailBody } from '../components/DeviceDrawer'
 import { BaseLayerSwitch, BaseTiles, useBaseLayer } from '../components/GeoMap'
 import { demoDevicePlan } from '../lib/demoDevices'
+import { downloadText, farmToKml, fileSafe } from '../lib/kml'
 import { toGeo, toLocal, type XY } from '../lib/geo'
 import { ZoneButtons } from '../components/controls'
 import { draftFrom, ZoneFormModal } from '../components/ZoneForm'
@@ -397,7 +398,26 @@ export default function MapPage() {
             ))}
           </div>
           {P.geo ? (
-            <BaseLayerSwitch layer={baseLayer} onChange={setBaseLayer} className="pointer-events-auto" />
+            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+              <BaseLayerSwitch layer={baseLayer} onChange={setBaseLayer} />
+              <Button
+                size="sm"
+                icon={<Download className="h-3.5 w-3.5" />}
+                title={_t('Download the farm as a KML file that opens in Google Earth')}
+                onClick={() => {
+                  const g = ([x, y]: XY) => toGeo([x, y], origin!)
+                  const kml = farmToKml({
+                    name: snap.farm.name,
+                    boundary: (snap.farm.boundary as XY[]).map(g),
+                    zones: snap.zones.map((z) => ({ name: z.name, crop: snap.crops.find((c) => c.id === z.crop_id)?.name ?? z.crop_id, polygon: (z.polygon as XY[]).map(g) })),
+                    devices: snap.devices.map((d) => ({ id: d.id, name: d.name, type: TYPE_LABEL[d.type] ?? d.type, source: d.source, at: g([d.position.x, d.position.y]) })),
+                  })
+                  downloadText(`${fileSafe(snap.farm.name)}.kml`, kml)
+                }}
+              >
+                {_t('Google Earth')}
+              </Button>
+            </div>
           ) : (
             <span className="pointer-events-auto hidden rounded bg-surface/90 px-2 py-1 text-[11px] text-gray-600 shadow-sm sm:block">{_t('Schematic, simulated layout · 1 grid unit = 1 m')}</span>
           )}

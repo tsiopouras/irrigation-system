@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Check, Crosshair, LocateFixed, MapPin, PenLine, 
 import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, Marker, Polygon, Polyline, Tooltip, useMapEvents, ZoomControl } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
+import { EarthImport, type EarthImportResult } from '../components/EarthImport'
 import { BaseLayerSwitch, BaseTiles, useBaseLayer } from '../components/GeoMap'
 import { Badge, Button, Card, Field, Input, PageHeader, Select } from '../components/ui'
 import { api } from '../lib/api'
@@ -266,6 +267,56 @@ export default function SetupPage() {
     toast({ tone: 'success', title: _t('{a} demo devices added', { a: _v(plan.length) }), message: 'They are simulated, so you can test everything now. Drag them to where the real ones are.' })
   }
 
+  const importEarth = async (r: EarthImportResult) => {
+    if ((d.boundary.length || d.zones.length || d.devices.length) && !(await confirm({ title: 'Replace what you have drawn?', message: 'The boundary, zones and equipment drawn so far in this setup are replaced by the imported ones.', confirmLabel: 'Import', tone: 'danger' }))) return
+    const pts = [...r.zones.flatMap((z) => z.polygon), ...r.devices.map((x) => x.at)]
+    let boundary = r.boundary
+    if (!boundary) {
+      // no outline in the file: a rectangle 10 m around everything
+      const lat0 = Math.min(...pts.map((p) => p.lat))
+      const lat1 = Math.max(...pts.map((p) => p.lat))
+      const lng0 = Math.min(...pts.map((p) => p.lng))
+      const lng1 = Math.max(...pts.map((p) => p.lng))
+      const dLat = 10 / 110_574
+      const dLng = 10 / (111_320 * Math.cos((((lat0 + lat1) / 2) * Math.PI) / 180))
+      boundary = [
+        { lat: lat0 - dLat, lng: lng0 - dLng },
+        { lat: lat0 - dLat, lng: lng1 + dLng },
+        { lat: lat1 + dLat, lng: lng1 + dLng },
+        { lat: lat1 + dLat, lng: lng0 - dLng },
+      ]
+    }
+    const o = boundary[0]
+    const bXY = boundary.map((p) => toLocal(p, o))
+    const near = (p: LatLng) => {
+      // inside the boundary, or within 15 m of it (points drawn on the fence line)
+      const q = toLocal(p, o)
+      if (inPolygon(q, bXY)) return true
+      const xs = bXY.map((c) => c[0])
+      const ys = bXY.map((c) => c[1])
+      return q[0] >= Math.min(...xs) - 15 && q[0] <= Math.max(...xs) + 15 && q[1] >= Math.min(...ys) - 15 && q[1] <= Math.max(...ys) + 15
+    }
+    const zones = r.zones.filter((z) => z.polygon.every(near))
+    const devices = r.devices.filter((x) => near(x.at))
+    update({
+      boundary,
+      zones: zones.map((z) => ({ ...z, soil_type: z.environment === 'greenhouse' ? 'Potting substrate' : 'Loam' })),
+      devices: devices.map((x) => ({ key: uid(), type: x.type, source: r.source, at: x.at, name: x.name || undefined })),
+      view: { center: boundary[0], zoom: 17 },
+      step: 2,
+    })
+    setDrawing(null)
+    setZoneForm(null)
+    setSelKey(null)
+    map?.fitBounds(L.latLngBounds(boundary.map(toLL)), { padding: [24, 24], maxZoom: 19 })
+    const left = r.zones.length - zones.length + r.devices.length - devices.length
+    toast({
+      tone: left ? 'warning' : 'success',
+      title: _t('Imported: {a} zones, {b} devices', { a: _v(zones.length), b: _v(devices.length) }),
+      message: left ? _t('{a} items outside the farm boundary were left out.', { a: _v(left) }) : _t('Check the boundary, then the zones and equipment in the next steps.'),
+    })
+  }
+
   const finishZone = () => {
     if (!drawing || drawing.length < 3) return
     setZoneForm({ index: null, zone: { name: `${_t('Zone')} ${d.zones.length + 1}`, crop_id: crops[0]?.id ?? '', environment: 'open_field', soil_type: 'Loam', polygon: drawing } })
@@ -424,12 +475,14 @@ export default function SetupPage() {
           <div className="space-y-3">
             <p className="text-sm text-gray-600">{_t('Find your farm on the map: search for the nearest village or address, or use your location. Then zoom in until you can see your fields.')}</p>
             <PlaceSearch map={map} />
+            <EarthImport crops={crops} onImport={importEarth} />
           </div>
         )}
 
         {step === 2 && (
           <div className="space-y-3">
             <p className="text-sm text-gray-600">{_t('Click around the edge of your land to draw the farm boundary. Add a point at every corner.')}</p>
+            {d.boundary.length === 0 && <EarthImport crops={crops} onImport={importEarth} />}
             <div className="rounded-md bg-gray-50 p-2 text-sm">
               {_t('{a} points', { a: _v(d.boundary.length) })} · {d.boundary.length >= 3 ? fmtArea(boundaryArea) : _t('at least 3 needed')}
             </div>

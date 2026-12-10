@@ -78,9 +78,11 @@ The 136 tests drive the simulation clock directly. `tests/test_setup.py` covers 
 5. **Equipment:** pick a device type and click where it is installed; drag to adjust. Choose *simulated* or *real device* for each. **Add demo devices for testing** places a starter set: valves and sensors in every zone, plus a pump, tank, main flow meter, pressure sensor, gateway and weather station in a free spot.
 6. **Review:** warnings for gaps (a zone without a valve or moisture sensor, no main flow meter), then **Create farm**.
 
+**Already drawn in Google Earth?** In step 2 (or 3), **Import from Google Earth** reads a KML or KMZ file saved from Google Earth Pro or Google Earth on the web. Shapes become the farm boundary and zones; placemarks become equipment. Names are used to guess each one ("Boundary"/"Όρια" for the outline, the crop in a field's name, "Valve"/"Βάνα", "Pump"/"Γεώτρηση", "Tank"/"Δεξαμενή" …), and you can change every choice before importing. Lines and items outside the boundary are left out.
+
 The new farm replaces the current one, including its history. Users, crop profiles, settings and the device key are kept. **Administration → Restore demo farm** brings the demo back. The draft is saved in the browser until the farm is created.
 
-After setup, the **Map** page shows the farm on satellite or street tiles. **Add device** places more equipment, simulated or real. **Move devices** drags them; a device's zone follows where you drop it. A device's panel switches it between simulated and real, or removes it.
+After setup, the **Map** page shows the farm on satellite or street tiles. **Google Earth** on the map downloads the farm (boundary, zones, equipment) as a KML file that opens in Google Earth. **Add device** places more equipment, simulated or real. **Move devices** drags them; a device's zone follows where you drop it. A device's panel switches it between simulated and real, or removes it.
 
 Zones, schedules, alerts, the simulator, fault tests and scenarios all work on any layout. Tests that need equipment the farm does not have explain what to add. A farm with real devices runs on real time: the speed control stays at 1×.
 
