@@ -1263,6 +1263,35 @@ def register_routes(app: FastAPI) -> None:
         s.flush()
         return water.summary(s, period, start, end)
 
+    @app.get("/api/crop-health")
+    async def crop_health(request: Request, limit: int = Query(60, ge=1, le=500)):
+        from .engine import crophealth
+        s = svc(request)
+        return {"scans": crophealth.history(s, limit), "zones": crophealth.zone_trend(s),
+                "drop_threshold": crophealth.DROP, "min_valid_pct": crophealth.MIN_VALID_PCT}
+
+    @app.post("/api/crop-health")
+    async def crop_health_save(request: Request, body: dict[str, Any], user: User = Depends(require("manager"))):
+        from .engine import crophealth
+        s = svc(request)
+        try:
+            scan = crophealth.Scan.model_validate(body)
+            data = crophealth.save(s, scan)
+        except ValueError as exc:  # includes pydantic's ValidationError
+            raise HTTPException(400, str(exc)[:400])
+        s.audit(user.name, "crop_health.scan", scan.scene_id, True, f"Satellite crop health saved ({len(scan.zones)} zones)")
+        s.after_command()
+        return {"ok": True, "scan": data}
+
+    @app.delete("/api/crop-health/{scene_id}")
+    async def crop_health_delete(request: Request, scene_id: str, user: User = Depends(require("manager"))):
+        from .engine import crophealth
+        s = svc(request)
+        if not crophealth.delete(s, scene_id):
+            raise HTTPException(404, "No such scan")
+        s.after_command()
+        return {"ok": True}
+
     @app.put("/api/zones/{zone_id}/budget")
     async def zone_budget(request: Request, zone_id: str, body: BudgetBody, user: User = Depends(require("manager"))):
         s = svc(request)

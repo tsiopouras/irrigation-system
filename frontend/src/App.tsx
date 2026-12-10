@@ -23,6 +23,7 @@ const Admin = lazy(() => import('./pages/Admin'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 const Setup = lazy(() => import('./pages/Setup'))
 const Water = lazy(() => import('./pages/Water'))
+const CropHealth = lazy(() => import('./pages/CropHealth'))
 
 function Loading({ children }: { children?: ReactNode }) {
   return (
@@ -179,6 +180,7 @@ export default function App() {
           <Route path="settings" element={<Suspense fallback={<Loading />}><SettingsPage /></Suspense>} />
           <Route path="setup" element={<Suspense fallback={<Loading />}><Setup /></Suspense>} />
           <Route path="water" element={<Suspense fallback={<Loading />}><Water /></Suspense>} />
+          <Route path="crop-health" element={<Suspense fallback={<Loading />}><CropHealth /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

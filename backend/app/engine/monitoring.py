@@ -461,6 +461,23 @@ def evaluate(s: "FarmService") -> list[Condition]:
             technical={"code": "WATER_BUDGET", "kind": b["kind"], "used_m3": round(b["used"], 2), "budget_m3": b["budget"]},
         ))
 
+    # ------------------------------------------------------------------ satellite crop health
+    from . import crophealth
+    for c in crophealth.conditions(s):
+        z = c["zone"]
+        out.append(Condition(
+            key=f"ndvi_drop:{z.id}", rule="crop_health_drop", severity="warning",
+            title=f"{z.name}: crop health dropped (satellite)",
+            description=(f"The satellite vegetation index (NDVI) of {z.name} fell from {c['prev_mean']:.2f} to "
+                         f"{c['mean']:.2f} between the last two clear Sentinel-2 images."
+                         + (f" About {c['weak_pct']:.0f}% of the zone is well below its average." if c.get("weak_pct", 0) >= 10 else "")),
+            suggested_action=("Walk the zone: check for dry patches, blocked drippers or leaks, pests or disease. "
+                              "A harvest or pruning also lowers NDVI; resolve the alert if that is the reason."),
+            target_type="zone", target_id=z.id, zone_id=z.id,
+            technical={"code": "NDVI_DROP", "ndvi": c["mean"], "previous": c["prev_mean"], "change": c["change"],
+                       "scene_id": c["scene_id"]},
+        ))
+
     # ------------------------------------------------------------------ automatic irrigation
     for zid, zone in s.zones.items():
         if zone.auto.enabled and s.zone_metrics.get(zid, {}).get("moisture") is None:

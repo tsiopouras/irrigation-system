@@ -1144,6 +1144,8 @@ class FarmService:
                     "value", "valid", "status", "status_text", "issues", "missed_pct", "desired",
                     "open_since", "last_activation", "runtime_today_s", "command_failed", "pending_command")},
             })
+        from .engine import crophealth
+        ndvi_trend = crophealth.zone_trend(self)
         zones = []
         for zid, z in self.zones.items():
             zrt = self.zone_rt[zid]
@@ -1164,6 +1166,7 @@ class FarmService:
                     "last_irrigation_litres": zrt.get("last_irrigation_litres"),
                     "next_scheduled": min(sched_next) if sched_next else None,
                     "auto": autoirrigation.status(self, z) if z.auto.enabled else None,
+                    "ndvi": ndvi_trend.get(z.id),
                 },
             })
         schedules = []
