@@ -7,6 +7,20 @@ It starts with a fictional demo farm, **Green Valley Demo Farm** (7 zones, 50 si
 - **Try it in the browser:** <https://tsiopouras.github.io/irrigation-app/> (everything runs in your browser; real devices cannot connect there).
 - **Run it for a real farm:** put the server online, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
+## What it does
+
+| Area | What you get |
+| --- | --- |
+| Monitoring | Live readings, charts, a map of every device, rule-based alerts with deduplication and auto-resolve |
+| Control | Valves, zones, pause/resume, schedules with rain skipping, **automatic irrigation rules** per zone (start below a moisture level, stop above, time windows, rain and budget checks) |
+| Alerts that reach you | In the app, plus **Telegram, email (SMTP), SMS (Twilio) and webhooks**, per channel with a minimum severity |
+| Weather | **Real forecast from Open-Meteo** for the farm's location (simulated for the demo farm) |
+| Water & costs | Litres, m³ and cost per zone (water price plus pump electricity), monthly and season **budgets** with alerts |
+| Crop health | **Satellite NDVI per zone from Sentinel-2**, with an NDVI map, history and an alert when a zone drops, see [docs/CROP_HEALTH.md](docs/CROP_HEALTH.md) |
+| Devices | HTTPS device API, **MQTT broker**, **Modbus TCP** (PLCs, pump controllers), Libelium Waspmote/Meshlium/LoRaWAN |
+| Farms & people | **Several farms** in one installation, **separate user accounts** with a role per farm |
+| Safety | **Daily backups**, a **weekly report by email** (PDF + CSV), an audit log |
+
 ## Quick start
 
 Requirements: Python 3.11 or newer (tested with 3.13) and Node.js 20.19+ or 22.12+ (tested with 22).
@@ -51,7 +65,7 @@ cd backend
 .venv/bin/python -m pytest -q
 ```
 
-The 101 tests drive the simulation clock directly. `tests/test_setup.py` covers farm setup, map placement, real devices, queued commands, the device key and sign-in; `tests/test_libelium.py` covers Waspmote frames (checked against the examples in Libelium's guide) and the connector. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
+The 136 tests drive the simulation clock directly. `tests/test_setup.py` covers farm setup, map placement, real devices, queued commands, the device key and sign-in; `tests/test_libelium.py` covers Waspmote frames (checked against the examples in Libelium's guide) and the connector. They cover the device inventory, controls and their failures, every alert test, every scenario, alert deduplication and auto-resolve, schedules, reports and exports, roles, persistence across restarts and message validation.
 
 ## Setting up your own farm
 
@@ -89,6 +103,10 @@ Every request carries the key: `X-Device-Key: dk_…` (or `Authorization: Bearer
 - A device that stops reporting goes offline after the monitoring setting (or 2.5× its reporting interval, 5 minutes by default for real devices).
 - **Settings → Connect devices → New key** replaces the key; devices with the old key are refused.
 
+### MQTT and Modbus TCP
+
+**Settings → Connect devices** also has an **MQTT broker** card (devices publish to `irrigation/<farm>/devices/<id>/telemetry`, valves get `…/commands` and answer on `…/ack`) and a **Modbus TCP** editor (registers become readings with scale and offset; valves are switched by coils and read back to confirm). Details and a `mosquitto_pub` test: [docs/MQTT_MODBUS.md](docs/MQTT_MODBUS.md).
+
 ## Libelium Waspmote sensors
 
 **Settings → Libelium Waspmote** connects Libelium Waspmote and Plug & Sense! nodes:
@@ -124,7 +142,7 @@ Both choices are saved in the browser.
 
 - Python and the packages fastapi, pydantic and tzdata load from the official Pyodide CDN (`cdn.jsdelivr.net/pyodide/v314.0.8/full/`, about 15 MB, cached by the browser). The page itself ships only the web interface and `py/app.json` (the backend source).
 - Report CSV files are offered as a download; PDF files need the server version (reportlab is not available in Pyodide).
-- Farm setup, satellite maps and address search work here too. Real devices need the server version: a page in a browser cannot accept connections from devices.
+- Farm setup, satellite maps, address search, the real weather forecast and satellite crop health work here too. Real devices (HTTPS, MQTT, Modbus), sign-in accounts, sending alerts by Telegram/email/SMS and backups need the server version: a page in a browser cannot accept connections or send mail.
 - The published copy is at <https://tsiopouras.github.io/irrigation-app/> (repository `tsiopouras/irrigation-app`, which holds only the built files). To update it, run the live build and copy `frontend/dist-live/` into that repository.
 
 ## A five-minute tour
@@ -151,22 +169,28 @@ The simulation clock runs at 60× by default (1 real second = 1 simulated minute
 | Weather station | 1 |
 | Gateway | 1 |
 
-## Sign-in and roles
+## Sign-in, accounts and roles
 
-Set `IRRIGATION_PASSWORD` and the server asks for that password before showing anything (a signed, HttpOnly cookie that lasts 30 days, `IRRIGATION_SESSION_DAYS`). Wrong passwords are slowed down after 8 attempts. Devices never use the password; they use the device key. Without the variable, the server is open to anyone who can reach it.
+**Accounts (recommended).** **Settings → Users & roles → Create the first administrator** switches the server to accounts: everyone signs in with their own username and password, and each account has a role per farm (or on all farms). Passwords are stored as PBKDF2 hashes; sessions are signed, HttpOnly cookies that last 30 days (`IRRIGATION_SESSION_DAYS`) and end when the password changes. Wrong passwords are slowed down after 8 attempts.
 
-After signing in, pick a user from the menu. The API checks the role on every request (header `X-User-Id`). These users share the one password, so roles help avoid mistakes; they are not separate accounts.
+**Shared password.** Before the first account exists, `IRRIGATION_PASSWORD` protects the server with one password, and the demo users in the user menu act as roles. Without accounts and without that variable, the server is open to anyone who can reach it.
+
+Devices never use passwords; they use the farm's device key.
 
 | Role | Can |
 | --- | --- |
 | Viewer | See everything, generate and export reports |
 | Technician | Also control valves and zones, acknowledge and resolve alerts, record maintenance, pause or resume schedules |
-| Manager | Also edit zones, schedules and crop thresholds; move devices on the map |
-| Administrator | Also change monitoring and notification settings, and use the testing dashboard |
+| Manager | Also edit zones, schedules, automatic irrigation, budgets and crop thresholds; move devices on the map; save satellite results |
+| Administrator | Also change monitoring, notification and connection settings, manage farms and users, and use the testing dashboard |
+
+## Several farms
+
+The farm name in the top bar opens the farm switcher. **Add farm** creates an empty farm (set it up on the map) or another demo farm. Each farm has its own database file (`data/farms/`), device key, settings and history; an account sees only the farms it has access to.
 
 ## Data and persistence
 
-Everything is stored in SQLite at `backend/data/irrigation.db`. Override the location with `IRRIGATION_DB`.
+Everything is stored in SQLite under `backend/data/`: the first farm in `irrigation.db`, further farms in `farms/`, accounts in `accounts.db`, daily backups in `backups/`. Override the folder with `IRRIGATION_DATA_DIR`.
 
 - **Configuration** (farm, zones, devices, crops, schedules, settings, users) survives restarts, simulation resets and history deletion.
 - **Reset simulation** clears simulated faults, closes valves and returns the farm to normal. Configuration and history are kept.
@@ -194,11 +218,11 @@ See [docs/architecture.md](docs/architecture.md) for the hardware integration pa
 
 ## Known limitations
 
-- **Device connections.** Real devices connect over HTTPS through the device API; Libelium Waspmotes through Meshlium, LoRaWAN webhooks or 4G/WiFi. Direct MQTT and Modbus adapters are still placeholders; use a gateway that calls the device API. Pumps and tanks can report, but only valves take commands.
-- **Weather.** Weather and the forecast are simulated, also on a real farm. A real station can report through the device API as a weather-station device, but the forecast used for recommendations stays simulated.
+- **Not tried with physical hardware yet.** The HTTPS device API, MQTT, Modbus TCP and Libelium paths are tested against real protocol traffic (a local MQTT broker, a Modbus TCP server, frames from Libelium's guide), but not yet with a real PLC, broker in the field or Waspmote. Pumps and tanks can report, but only valves take commands.
+- **Watermark probes** report a frequency; the conversion to moisture needs your own wet/dry calibration.
+- **Weather.** The forecast is real (Open-Meteo) for farms with a map location; the demo farm stays simulated. Open-Meteo's free plan is for non-commercial use.
+- **Satellite crop health** depends on clear skies (often cloudy in winter) and has 10 m pixels, so it is too coarse for small greenhouses or single rows.
+- **Messages out.** Telegram, email, SMS and webhooks need your own bot token, mail server or Twilio account; none is included.
 - **Map.** The demo farm is a schematic grid in metres. Farms made in Farm setup use real coordinates on Esri satellite imagery or OpenStreetMap tiles (loaded from those services).
-- **Notifications.** Only in-app notifications are delivered. Email, push and webhook channels can be configured but have no sending service.
-- **Sign-in.** One shared password per server; the users behind it are roles, not separate accounts.
-- **One farm.** The data model has a farm record, but the interface manages a single farm.
-- **Translation coverage.** Greek covers the interface and the server's messages. Technical names (protocols, model numbers, the audit log's raw entries) stay as they are, and numbers written by the server keep English thousands separators.
-- **Recommendations** are rule-based (soil moisture, thresholds, forecast rain, heat). They never change schedules on their own. There is no plant-disease diagnosis.
+- **Translation coverage.** Greek covers the interface and the server's messages. Technical names (protocols, model numbers, the audit log's raw entries) and names you type (farms, zones) stay as they are.
+- **Recommendations and automatic irrigation** are rule-based (soil moisture, thresholds, forecast rain, heat, budgets). There is no plant-disease diagnosis.

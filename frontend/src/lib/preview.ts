@@ -22,6 +22,7 @@ const ROUTES: [string, string][] = [
   ['/settings', 'app-settings'],
   ['/setup', 'setup'],
   ['/water', 'water'],
+  ['/crop-health', 'crop-health'],
 ]
 
 export function hashFor(path: string): string {
