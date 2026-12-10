@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import queue
 import time
 import uuid
 from collections import deque
@@ -69,6 +70,8 @@ def public_settings(settings: Settings) -> dict[str, Any]:
     d = settings.model_dump()
     for ch in d.get("notification_channels", {}).values():
         ch["config"] = mask(ch.get("config") or {})
+    if d.get("mqtt", {}).get("password"):
+        d["mqtt"]["password"] = "••••••••"
     return d
 
 
@@ -107,6 +110,8 @@ class FarmService:
         self.speed = config.DEFAULT_SPEED
         self.running = True
         self.recs: list[dict[str, Any]] = []
+        self.inbox: "queue.Queue[tuple[str, dict[str, Any]]]" = queue.Queue()
+        self.bridges: list[Any] = []
         self._gain_cache: dict[str, tuple[float, float]] = {}
         self._sync_runtime()
 
@@ -119,6 +124,8 @@ class FarmService:
 
     def reboot(self, backfill_days: Optional[int] = None) -> None:
         """Start again from the configuration now in the database (after a farm was replaced)."""
+        running = bool(self.bridges)
+        self.stop_bridges()
         default = self.default_backfill_days
         keep = {k: getattr(self, k) for k in ("farm_ref", "farm_list") if hasattr(self, k)}
         self.__init__(self.db, backfill_days=default if backfill_days is None else backfill_days,  # type: ignore[misc]
@@ -126,6 +133,64 @@ class FarmService:
         self.default_backfill_days = default
         for k, v in keep.items():
             setattr(self, k, v)
+        if running:
+            self.start_bridges()
+
+    # ================================================================== MQTT / Modbus
+    def start_bridges(self) -> None:
+        """(Re)connect the MQTT broker and Modbus devices from the settings (server version only)."""
+        from .connectors.bridges import ModbusBridge, MqttBridge
+        self.stop_bridges()
+        if config.BROWSER:
+            return
+        st = self.settings
+        for conn in st.modbus:
+            if conn.enabled and conn.host:
+                self.bridges.append(ModbusBridge(conn, self.inbox))
+        if st.mqtt.enabled and st.mqtt.host:
+            prefix = st.mqtt.topic_prefix.strip() or f"irrigation/{getattr(self, 'farm_ref', 'main')}"
+            self.bridges.append(MqttBridge(st.mqtt, prefix, self.inbox))
+        for b in self.bridges:
+            b.start()
+
+    def stop_bridges(self) -> None:
+        for b in self.bridges:
+            b.stop()
+        self.bridges = []
+
+    def bridge_status(self) -> dict[str, Any]:
+        return {"mqtt": next((b.status for b in self.bridges if b.kind == "mqtt"), None),
+                "modbus": [b.status for b in self.bridges if b.kind == "modbus"], "browser": config.BROWSER}
+
+    def process_inbox(self, limit: int = 2000) -> int:
+        """Apply what the MQTT/Modbus threads received (on the farm's own thread)."""
+        from .connectors import libelium as lb
+        from .connectors import nodes as lbn
+        from .farmsetup import external_message
+        n = 0
+        while n < limit:
+            try:
+                kind, item = self.inbox.get_nowait()
+            except queue.Empty:
+                break
+            n += 1
+            try:
+                if kind == "telemetry":
+                    raw = {**item["payload"], "device_id": item["device_id"]}
+                    self.ingest(external_message(self, raw), raise_errors=True)
+                elif kind == "ack":
+                    p = item["payload"]
+                    self.ack_command(str(p.get("id", "")), bool(p.get("ok", True)), p.get("position"),
+                                     str(p.get("message", ""))[:300])
+                elif kind == "libelium":
+                    frames, fmt = lb.parse_request(item["body"])
+                    lbn.ingest_frames(self, frames, f"{item.get('source', 'MQTT')} ({fmt})")
+            except (ValueError, KeyError, MessageValidationError) as exc:
+                self.log_event("message_rejected", f"Message rejected ({item.get('source', kind)})", str(exc)[:300],
+                               severity="warning", device_id=item.get("device_id"))
+        if n:
+            self.after_command()
+        return n
 
     # ================================================================== equipment roles
     def main_circuit(self) -> str:
@@ -395,6 +460,8 @@ class FarmService:
         if abs(dt - self.last_dt) > 1:
             self.rate_epoch = self.now
             self.last_dt = dt
+        if not self.inbox.empty():
+            self.process_inbox()
         prev = self.now
         self.now = prev + dt
         messages = self.provider.step(self.now, dt)
@@ -676,6 +743,14 @@ class FarmService:
         self.db.commit()
         if d.type == "valve":
             self.dev_rt[d.id]["pending_command"] = {"id": cmd["id"], "action": action, "ts": self.now}
+        # straight to the device when it is connected by Modbus or MQTT (Modbus first: it is specific)
+        for b in sorted(self.bridges, key=lambda b: b.kind != "modbus"):
+            if b.handles(d.id) and b.send_command(d.id, {"id": cmd["id"], "action": action}):
+                cmd.update(status="delivered", delivered_at=self.now, via=b.kind)
+                self.db.execute("UPDATE commands SET status = 'delivered', data = ? WHERE id = ?",
+                                (json.dumps(cmd), cmd["id"]))
+                self.db.commit()
+                break
         return CommandResult(ok=True, code="QUEUED", device_id=d.id, action=action,
                              message=f"Command sent to {d.name}. Waiting for the device to confirm.",
                              details={"command_id": cmd["id"]})

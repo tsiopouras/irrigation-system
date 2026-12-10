@@ -28,7 +28,7 @@ DEFAULT_ID = "main"
 
 class FarmRegistry:
     def __init__(self, default_db: Path | str, backfill_days: Optional[int] = None,
-                 extra_backfill_days: int = 7):
+                 extra_backfill_days: int = 7, bridges: bool = False):
         self.default_db = Path(default_db)
         self.dir = self.default_db.parent
         self.backfill_days = backfill_days
@@ -37,6 +37,7 @@ class FarmRegistry:
         self.services: dict[str, FarmService] = {}
         self.files: dict[str, Path] = {}
         self.on_change: Optional[Callable[[], None]] = None
+        self.bridges = bridges  # connect MQTT/Modbus (server only)
         self._load_index()
         for fid in list(self.files):
             self._open(fid)
@@ -71,6 +72,8 @@ class FarmRegistry:
         s.farm_ref = fid
         s.farm_list = self.summary
         self.services[fid] = s
+        if self.bridges:
+            s.start_bridges()
         return s
 
     # ------------------------------------------------------------------ lookup
@@ -145,6 +148,7 @@ class FarmRegistry:
         if len(self.services) == 1:
             raise ValueError("The last farm cannot be deleted")
         s = self.services.pop(fid)
+        s.stop_bridges()
         s.db.close()
         path = self.files.pop(fid)
         for suffix in ("", "-wal", "-shm"):
@@ -175,6 +179,7 @@ class FarmRegistry:
 
     def close(self) -> None:
         for s in self.services.values():
+            s.stop_bridges()
             s.save_state()
             s.db.close()
 

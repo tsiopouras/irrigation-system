@@ -15,6 +15,8 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from .connectors.bridges import ModbusConnection, MqttSettings
+
 Severity = Literal["info", "warning", "critical"]
 HealthStatus = Literal["ok", "warning", "critical", "offline", "unknown"]
 DeviceType = Literal[
@@ -261,6 +263,8 @@ class Settings(BaseModel):
     weekly_report_day: int = Field(default=0, ge=0, le=6)  # 0 = Monday
     weekly_report_hour: int = Field(default=7, ge=0, le=23)
     weekly_report_to: str = ""  # empty: the email channel's recipients
+    mqtt: MqttSettings = Field(default_factory=MqttSettings)
+    modbus: list[ModbusConnection] = Field(default_factory=list)
     low_battery_warning: float = 20
     low_battery_critical: float = 8
     leak_threshold_lpm: float = 15

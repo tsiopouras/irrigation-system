@@ -179,7 +179,7 @@ def create_app(db_path: Optional[str] = None, autostart: Optional[bool] = None,
         if backfill_days is None and not path.exists():
             log.warning("First launch: generating %s days of simulated history (takes a few seconds)…",
                         config.BACKFILL_DAYS)
-        registry = FarmRegistry(path, backfill_days=backfill_days)
+        registry = FarmRegistry(path, backfill_days=backfill_days, bridges=not config.BROWSER)
         app.state.registry = registry
         app.state.accounts = AccountStore(registry.dir)
         app.state.service = registry.default()  # the default farm (kept for tools and tests)
@@ -1448,7 +1448,14 @@ def register_routes(app: FastAPI) -> None:
                 new_ch[k] = cfg.model_dump()
             merged["notification_channels"] = {**old, **new_ch}
         from .models import Settings
+        if "mqtt" in body and isinstance(body["mqtt"], dict) and body["mqtt"].get("password") == "••••••••":
+            merged["mqtt"] = {**merged["mqtt"], "password": s.settings.mqtt.password}
         new = Settings.model_validate(merged)
+        for conn in new.modbus:
+            for ref in [r.device_id for r in conn.registers] + [v.device_id for v in conn.valves]:
+                d = s.devices.get(ref)
+                if d is None or d.source != "external":
+                    raise HTTPException(400, f"{conn.name}: {ref} must be a real device on the map")
         if not 0 < new.low_battery_critical < new.low_battery_warning <= 100:
             raise HTTPException(400, "Battery thresholds must satisfy 0 < critical < warning ≤ 100")
         if min(new.water_price_per_m3, new.pump_kwh_per_m3, new.electricity_price_per_kwh) < 0:
@@ -1458,6 +1465,8 @@ def register_routes(app: FastAPI) -> None:
         s._budget_cache = None
         s.settings = new
         s.save_settings()
+        if "mqtt" in body or "modbus" in body:
+            s.start_bridges()  # reconnect with the new settings
         if "weather_source" in body:  # fetch (or drop) the real forecast now
             s.weather.last_attempt = 0.0
             if new.weather_source == "simulated":
@@ -1503,6 +1512,12 @@ def register_routes(app: FastAPI) -> None:
         s = svc(request)
         to = backup.send_weekly(s, user.name)
         return {"ok": True, "message": f"Weekly report sent to {to}."}
+
+    @app.get("/api/connectors/status")
+    async def connectors_status(request: Request, user: User = Depends(require("manager"))):
+        s = svc(request)
+        prefix = s.settings.mqtt.topic_prefix.strip() or f"irrigation/{s.farm_ref}"
+        return {**s.bridge_status(), "mqtt_prefix": prefix}
 
     @app.post("/api/notifications/test/{channel}")
     async def test_channel(request: Request, channel: str, user: User = Depends(require("admin"))):
