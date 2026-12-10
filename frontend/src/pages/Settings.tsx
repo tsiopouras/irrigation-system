@@ -3,6 +3,7 @@ import { Copy, Eye, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2 } from 'lucide
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useHistory } from '../components/charts'
+import { Bridges } from '../components/Bridges'
 import { ZoneFormModal } from '../components/ZoneForm'
 import { Badge, Button, Card, Details, Field, Input, Modal, PageHeader, Select, StatusDot } from '../components/ui'
 import { ENGINE } from '../lib/engine'
@@ -862,6 +863,8 @@ function ConnectDevices() {
           <p className="mt-3 rounded-md bg-gray-50 p-2 text-xs text-gray-600">{_t('The device key is shown to administrators only.')}</p>
         )}
       </Card>
+
+      <Bridges />
 
       <Card title="Examples" subtitle={_t('Ready to use with your devices ({a}, {b}). The key is filled in when shown above.', { a: sensorId, b: valveId })} actions={<Button size="sm" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => copy(ex[lang], 'Example')}>{_t('Copy')}</Button>}>
         <div className="mb-2 flex gap-1" role="tablist">
