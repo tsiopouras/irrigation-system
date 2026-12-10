@@ -176,6 +176,8 @@ class FarmService:
             n += 1
             try:
                 if kind == "telemetry":
+                    if not isinstance(item["payload"], dict) or "_invalid" in item["payload"]:
+                        raise ValueError(f"Not a JSON object: {str(item['payload'])[:120]}")
                     raw = {**item["payload"], "device_id": item["device_id"]}
                     self.ingest(external_message(self, raw), raise_errors=True)
                 elif kind == "ack":

@@ -18,7 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PORT=8000
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic reportlab
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic reportlab paho-mqtt pymodbus
 COPY backend/app ./app
 COPY --from=web /src/frontend/dist /app/frontend/dist
 RUN useradd --create-home --uid 1000 farm && mkdir -p /data && chown farm /data
